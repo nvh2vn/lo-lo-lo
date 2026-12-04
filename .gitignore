@@ -16,3 +16,7 @@ stateInfo.xml*
 bookMarkInfo.xml
 breakPointInfo.xml
 jumpRecordInfo.xml
+# cau hinh database cuc bo (mau: host-application/db.properties.example)
+host-application/db.properties
+
+.claude/

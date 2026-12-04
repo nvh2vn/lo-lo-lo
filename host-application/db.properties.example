@@ -1,0 +1,5 @@
+# Sao chép thành db.properties để dùng database. Không có file db.properties thì ứng dụng lưu khóa tin cậy ra file như cũ.
+# Khớp với docker-compose.yml (chỉ dùng cho demo trên máy cá nhân).
+url=jdbc:mysql://127.0.0.1:3307/musicbox?connectTimeout=3000&socketTimeout=15000&useUnicode=true&characterEncoding=UTF-8
+user=musicbox
+password=musicbox_demo
