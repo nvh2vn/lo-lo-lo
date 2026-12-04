@@ -1,0 +1,18 @@
+host-application/out/
+tests/out/
+probe/out/
+smart_card_music_box/bin/
+*.class
+*.db
+*.key
+*.pem
+host-application/data/
+# tài liệu môn học (không phải của dự án, không đưa lên repo public)
+*.pdf
+# output build và trạng thái riêng của JCIDE
+probe/bin/
+probe/LibsTemp/
+stateInfo.xml*
+bookMarkInfo.xml
+breakPointInfo.xml
+jumpRecordInfo.xml

@@ -1,0 +1,11 @@
+<JavaCardProject name="smart_card_music_box">
+<USER>
+<PKG name="smart_card" aid="12 34 56 78 90" major="1" minor="0">
+<APPLET aid="12 34 56 78 90 00" instanceaid="" parameter="" authority="" privileges="" index="8368" name="smart_card"/>
+</PKG>
+<Libs/>
+</USER>
+<DebugInfo>
+<Protocol name="T0"/>
+</DebugInfo>
+</JavaCardProject>
