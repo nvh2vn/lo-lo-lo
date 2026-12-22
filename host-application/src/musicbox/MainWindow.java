@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.nio.file.Paths;
-import java.util.Random;
 import javax.swing.*;
 import javax.swing.Timer;
 import javax.swing.text.*;
@@ -20,7 +19,9 @@ public final class MainWindow extends JFrame {
         {"issue", "Phát hành thẻ", "Ghi hồ sơ và đặt PIN cho thẻ trống"},
         {"pin", "Mã PIN", "Xác thực, đổi PIN và theo dõi số lần thử"},
         {"profile", "Hồ sơ thành viên", "Đọc và cập nhật thông tin trên thẻ"},
-        {"tech", "Bảo mật thẻ", "Dữ liệu mã hóa AES và xác thực thẻ bằng RSA"}};
+        {"tech", "Bảo mật thẻ", "Dữ liệu mã hóa AES và xác thực thẻ bằng RSA"},
+        {"admin", "Tài khoản", "Tài khoản đăng nhập và phân quyền"},
+        {"unlock", "Mở khóa thẻ", "Đối chiếu ảnh người đến mở khóa, rồi mở khóa bằng PUK"}};
 
     // Kết nối
     private final JComboBox<String> readerBox = new JComboBox<>();
@@ -43,10 +44,19 @@ public final class MainWindow extends JFrame {
     private final JButton logToggle = new JButton();
     private boolean logOpen = true;
     // Phát hành
-    private final JTextField issueId = Ui.field(new JTextField(), "MB000001"), issueName = Ui.field(new JTextField(), "Nguyễn Văn A"),
+    private final JTextField issueId = Ui.field(new JTextField(), "MB000018"), issueName = Ui.field(new JTextField(), "Nguyễn Văn A"),
             issuePhone = Ui.field(new JTextField(), "0912345678");
-    private final JPasswordField issuePin = Ui.field(new JPasswordField(), "6 chữ số"), issuePin2 = Ui.field(new JPasswordField(), "Nhập lại PIN");
     private final Ui.CardView issuePreview = new Ui.CardView();
+    private byte[] issuePhotoBytes;
+    private final JLabel issuePhotoView = new JLabel("Chưa chọn ảnh", SwingConstants.CENTER);
+    // Hồ sơ: ảnh
+    private final JLabel infoPhotoView = new JLabel("Chưa có ảnh", SwingConstants.CENTER);
+    // Mở khóa
+    private final JLabel unlockPhotoView = new JLabel("Chưa đọc thẻ", SwingConstants.CENTER);
+    private final JLabel unlockInfo = Ui.paragraph("Kết nối thẻ rồi bấm “Đọc thẻ cần mở khóa”.", 300);
+    private final JCheckBox unlockConfirm = new JCheckBox("Tôi đã đối chiếu ảnh với người đến mở khóa (kèm giấy tờ tùy thân)");
+    private final JPasswordField unlockPw = Ui.field(new JPasswordField(), "Mật khẩu của bạn để xác nhận");
+    private String unlockCardId;
     // PIN
     private final JPasswordField verifyPin = Ui.field(new JPasswordField(), "Nhập PIN 6 số"), oldPin = Ui.field(new JPasswordField(), "PIN hiện tại"),
             newPin = Ui.field(new JPasswordField(), "PIN mới (6 số)"), newPin2 = Ui.field(new JPasswordField(), "Nhập lại PIN mới");
@@ -61,7 +71,20 @@ public final class MainWindow extends JFrame {
     private final JTextArea aesOut = techArea(), rsaOut = techArea();
     private final Ui.Pill rsaBadge = new Ui.Pill("Chưa xác thực");
 
+    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
+    private final Session session;
+    private final UserStore users;
+    private final AuthService auth;
+    private final Runnable onLogout;
+    // Quản trị: tài khoản
+    private final DefaultListModel<String> userModel = new DefaultListModel<>();
+    private final JList<String> userList = new JList<>(userModel);
+    private final JTextField newUser = Ui.field(new JTextField(), "tên đăng nhập, ví dụ nv.lan");
+    private final JPasswordField newUserPw = Ui.field(new JPasswordField(), "Mật khẩu (tối thiểu 8 ký tự)"), newUserPw2 = Ui.field(new JPasswordField(), "Nhập lại mật khẩu");
+    private final JComboBox<String> newUserRole = new JComboBox<>(new String[] {Session.Role.STAFF.label, Session.Role.ADMIN.label});
+
     private TrustStore trust;
+    private PhotoStore photos;
     private MemberRepository members;   // null khi chạy chế độ file cục bộ (không có db.properties)
     private CardService service;
     private CardTransport transport;
@@ -69,25 +92,29 @@ public final class MainWindow extends JFrame {
     private final ButtonGroup navGroup = new ButtonGroup();
     private final Map<String, JToggleButton> navButtons = new HashMap<>();
 
-    public MainWindow() {
+    public MainWindow(Session session, UserStore users, AuthService auth, Runnable onLogout) {
         super("Music Box – Quản lý thẻ thông minh");
+        this.session = session; this.users = users; this.auth = auth; this.onLogout = onLogout;
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(1020, 700));
         infoId.setEditable(false); infoDate.setEditable(false);
-        issueId.setText(randomId());
         try {
             Db db = Db.load(Paths.get("db.properties"));
-            if (db != null) { db.check(); trust = new TrustStore(db); members = new MemberRepository(db); }
-            else trust = new TrustStore(Paths.get("data", "trusted-cards.properties"));
+            if (db != null) { db.check(); trust = new TrustStore(db); members = new MemberRepository(db); photos = new PhotoStore(db); }
+            else { trust = new TrustStore(Paths.get("data", "trusted-cards.properties")); photos = new PhotoStore(Paths.get("data", "photos")); }
+            photos.ensureSchema();
         }
         catch (IOException e) { throw new IllegalStateException("Không đọc được danh sách khóa tin cậy: " + e.getMessage(), e); }
         setupConsole();
+        issueId.setEditable(false); issueId.setText(nextId());
 
         pageHost.add(overviewPage(), "overview");
         pageHost.add(issuePage(), "issue");
         pageHost.add(pinPage(), "pin");
         pageHost.add(profilePage(), "profile");
         pageHost.add(techPage(), "tech");
+        pageHost.add(adminPage(), "admin");
+        pageHost.add(unlockPage(), "unlock");
 
         JPanel root = new JPanel(new BorderLayout());
         root.add(sidebar(), BorderLayout.WEST);
@@ -143,9 +170,17 @@ public final class MainWindow extends JFrame {
         addNav(s, "issue", Ui.Glyph.CARD); addNav(s, "pin", Ui.Glyph.KEY); addNav(s, "profile", Ui.Glyph.USER);
         s.add(Box.createVerticalStrut(Ui.S4)); s.add(groupLabel("Bảo mật"));
         addNav(s, "tech", Ui.Glyph.SHIELD);
+        if (session.can(Session.Perm.MANAGE_USERS)) { s.add(Box.createVerticalStrut(Ui.S4)); s.add(groupLabel("Quản trị")); addNav(s, "unlock", Ui.Glyph.KEY); addNav(s, "admin", Ui.Glyph.USER); }
         navButtons.get("overview").setSelected(true);
 
         s.add(Box.createVerticalGlue());
+        JPanel who = new JPanel(new BorderLayout(Ui.S2, 0)); who.setOpaque(false); who.setAlignmentX(0);
+        JLabel wl = Ui.label(session.username + " · " + session.role.label, Ui.T_CAPTION, true, Ui.TEXT);
+        JButton out = Ui.link("Đăng xuất");
+        out.addActionListener(e -> { dispose(); closeTransport(); onLogout.run(); });
+        who.add(wl, BorderLayout.CENTER); who.add(out, BorderLayout.EAST);
+        who.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        s.add(who); s.add(Box.createVerticalStrut(Ui.S2));
         JPanel conn = new JPanel(); conn.setLayout(new BoxLayout(conn, BoxLayout.Y_AXIS)); conn.setAlignmentX(0);
         conn.setBackground(Ui.SURFACE);
         conn.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Ui.BORDER, 1, true), BorderFactory.createEmptyBorder(Ui.S3, Ui.S3, Ui.S3, Ui.S3)));
@@ -339,29 +374,56 @@ public final class MainWindow extends JFrame {
     private static String pageName(String key) { for (String[] p : PAGES) if (p[0].equals(key)) return p[1]; return key; }
 
     private JComponent issuePage() {
-        JButton gen = Ui.secondary("Tạo mã mới"), go = Ui.primary("Phát hành thẻ");
-        gen.addActionListener(e -> issueId.setText(randomId()));
+        JButton gen = Ui.secondary("Làm mới mã"), go = Ui.primary("Phát hành thẻ");
+        gen.addActionListener(e -> issueId.setText(nextId()));
         Runnable preview = () -> issuePreview.set(issueId.getText().trim(), issueName.getText().trim(), issuePhone.getText().trim(), "");
         for (JTextField f : new JTextField[] {issueId, issueName, issuePhone}) Ui.onChange(f, preview);
         preview.run();
         go.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.ISSUE_CARD);
             needCard();
-            String pin = new String(issuePin.getPassword());
-            if (!pin.equals(new String(issuePin2.getPassword()))) throw new IllegalArgumentException("Hai lần nhập PIN không khớp.");
-            service.issue(pin, issueId.getText().trim(), issueName.getText().trim(), issuePhone.getText().trim());
-            issuePin.setText(""); issuePin2.setText("");
+            String id = issueId.getText().trim(), name = issueName.getText().trim(), phone = issuePhone.getText().trim();
+            String err = Profile.validate(id, name, phone);
+            if (err != null) throw new IllegalArgumentException(err);
+            if (issuePhotoBytes == null) throw new IllegalArgumentException("Hãy chọn ảnh thành viên (dùng để đối chiếu khi mở khóa thẻ).");
+            if (trust.has(id)) throw new IllegalStateException("Mã thẻ " + id + " đã được dùng. Bấm “Làm mới mã”.");
+            String vault = users.vaultPublic();
+            if (vault == null) throw new IllegalStateException("Chưa có két quản trị (khóa công khai). Đăng nhập bằng quản trị viên đầu tiên để khởi tạo.");
+            // PUK ngẫu nhiên 8 số: niêm phong bằng khóa công khai của két RỒI mới ghi xuống thẻ; nhân viên không đọc lại được.
+            String puk = String.format("%08d", RNG.nextInt(100_000_000));
+            users.putSealedPuk(id, Vault.seal(Vault.decodePublic(vault), puk));
+            try { service.issue(id, name, phone, puk); }
+            catch (Exception ex) {
+                try { if (!service.pinStatus().issued) users.deleteSealedPuk(id); } catch (Exception ignored) { }
+                throw ex;
+            }
             refreshStatus();
-            say("Đã phát hành thẻ, sinh khóa AES/RSA trên thẻ và đăng ký khóa công khai. Sang “Mã PIN” để xác thực." + saveMember(issueId.getText().trim(), issueName.getText().trim(), issuePhone.getText().trim(), java.time.LocalDate.now()), true);
+            String photoNote;
+            try { photos.save(id, issuePhotoBytes); photoNote = " Đã lưu ảnh."; }
+            catch (IOException ex) { photoNote = " Cảnh báo: chưa lưu được ảnh (" + ex.getMessage() + ")."; }
+            issuePhotoBytes = null; issuePhotoView.setIcon(null); issuePhotoView.setText("Chưa chọn ảnh");
+            issueId.setText(nextId());
+            say("Đã phát hành thẻ, sinh khóa AES/RSA trên thẻ và đăng ký khóa công khai. PIN mặc định là " + ApduCommands.DEFAULT_PIN + ": khách phải đổi ở trang “Mã PIN” trước khi dùng thẻ." + photoNote + saveMember(id, name, Profile.normalizePhone(phone), java.time.LocalDate.now()), true);
         }));
 
-        issuePin2.addActionListener(e -> go.doClick());
         Ui.RoundPanel form = Ui.card(new BorderLayout());
-        JPanel c = cardColumn(form, "Thông tin thành viên", "Điền hồ sơ và PIN cho thẻ trống.");
+        JPanel c = cardColumn(form, "Thông tin thành viên", "Điền hồ sơ cho thẻ trống. Số điện thoại: 10 số, đầu 03/05/07/08/09 (nhập +84 cũng được).");
         JPanel idRow = new JPanel(new BorderLayout(Ui.S2, 0)); idRow.setOpaque(false);
         idRow.add(issueId, BorderLayout.CENTER); idRow.add(gen, BorderLayout.EAST);
-        c.add(Ui.block("Mã thẻ (8 ký tự)", idRow));
+        c.add(Ui.block("Mã thẻ (tự sinh: MB + số thứ tự + số kiểm tra)", idRow));
         c.add(Ui.block("Họ tên", issueName)); c.add(Ui.block("Số điện thoại", issuePhone));
-        c.add(Ui.pair(Ui.block("PIN (6 chữ số)", issuePin), Ui.block("Nhập lại PIN", issuePin2)));
+        JButton pick = Ui.secondary("Chọn ảnh…");
+        pick.addActionListener(e -> run(() -> {
+            java.nio.file.Path f = chooseImage();
+            if (f == null) return;
+            issuePhotoBytes = Photos.prepare(f);
+            issuePhotoView.setText(null); issuePhotoView.setIcon(Photos.icon(issuePhotoBytes, 90, 120));
+        }));
+        stylePhoto(issuePhotoView, 90, 120);
+        JPanel pr = new JPanel(new BorderLayout(Ui.S3, 0)); pr.setOpaque(false);
+        pr.add(issuePhotoView, BorderLayout.WEST); pr.add(pick, BorderLayout.CENTER);
+        c.add(Ui.block("Ảnh thành viên (bắt buộc, dùng đối chiếu khi mở khóa thẻ)", pr));
+        c.add(Ui.paragraph("PIN ban đầu do thẻ đặt sẵn là " + ApduCommands.DEFAULT_PIN + ". Khách bắt buộc đổi PIN ở lần dùng đầu tiên; PIN mới không được là dãy số dễ đoán.", 420));
         c.add(Ui.buttonRow(go));
         return twoColumn(form, previewColumn(issuePreview, "Xem trước thẻ sẽ được phát hành"));
     }
@@ -370,7 +432,9 @@ public final class MainWindow extends JFrame {
         JButton verify = Ui.primary("Xác thực PIN"), change = Ui.primary("Đổi PIN"), refresh = Ui.secondary("Kiểm tra số lần thử");
         verify.addActionListener(e -> run(() -> {
             needCard();
-            try { service.verifyPin(new String(verifyPin.getPassword())); authenticated = true; verifyPin.setText(""); refreshStatus(); say("PIN đúng. Đã mở quyền đọc/sửa hồ sơ.", true); }
+            try { service.verifyPin(new String(verifyPin.getPassword())); authenticated = true; verifyPin.setText(""); refreshStatus(); 
+                if (service.pinStatus().mustChange) say("PIN đúng nhưng vẫn là PIN mặc định. Hãy đổi PIN ở khung bên phải rồi mới đọc/sửa được hồ sơ.", false);
+                else say("PIN đúng. Đã mở quyền đọc/sửa hồ sơ.", true); }
             catch (ApduException ex) { authenticated = false; refreshStatus(); throw ex; }
         }));
         change.addActionListener(e -> run(() -> {
@@ -391,7 +455,7 @@ public final class MainWindow extends JFrame {
         ac.add(Ui.buttonRow(verify, refresh));
 
         Ui.RoundPanel b = Ui.card(new BorderLayout());
-        JPanel bc = cardColumn(b, "Đổi PIN", "Sau khi đổi, cần xác thực lại bằng PIN mới.");
+        JPanel bc = cardColumn(b, "Đổi PIN", "Bắt buộc ở lần đầu (PIN mặc định). PIN mới: 6 số, không giống nhau/liên tiếp, khác PIN cũ. Sau khi đổi cần xác thực lại.");
         bc.add(Ui.block("PIN hiện tại", oldPin)); bc.add(Ui.block("PIN mới", newPin)); bc.add(Ui.block("Nhập lại PIN mới", newPin2));
         bc.add(Ui.buttonRow(change));
         return twoColumn(a, b);
@@ -406,14 +470,18 @@ public final class MainWindow extends JFrame {
     private JComponent profilePage() {
         JButton read = Ui.primary("Đọc hồ sơ từ thẻ"), save = Ui.secondary("Lưu họ tên / SĐT");
         read.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.CARD_PROFILE);
             needCard();
             Profile p = service.readProfile();
             infoId.setText(p.memberId); infoDate.setText(p.registered.toString());
             infoName.setText(p.name); infoPhone.setText(p.phone);
             infoPreview.set(p.memberId, p.name, p.phone, since(infoDate.getText()));
+            byte[] ph = null; try { ph = photos.find(p.memberId); } catch (IOException ignored) { }
+            showPhoto(infoPhotoView, ph, 90, 120, "Chưa có ảnh");
             say("Đã đọc hồ sơ từ thẻ." + saveMember(p.memberId, p.name, p.phone, p.registered), true);
         }));
         save.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.CARD_PROFILE);
             needCard();
             service.updateProfile(infoName.getText().trim(), infoPhone.getText().trim());
             infoPreview.set(infoId.getText(), infoName.getText().trim(), infoPhone.getText().trim(), since(infoDate.getText()));
@@ -421,17 +489,37 @@ public final class MainWindow extends JFrame {
                     : saveMember(infoId.getText(), infoName.getText().trim(), infoPhone.getText().trim(), java.time.LocalDate.parse(infoDate.getText()))), true);
         }));
         infoPhone.addActionListener(e -> save.doClick());
+        JButton changePhoto = Ui.secondary("Đổi ảnh…");
+        changePhoto.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.CARD_PROFILE);
+            needCard();
+            if (!authenticated) throw new IllegalStateException("Cần xác thực PIN của khách ở trang “Mã PIN” trước khi đổi ảnh.");
+            if (infoId.getText().isEmpty()) throw new IllegalStateException("Bấm “Đọc hồ sơ từ thẻ” trước để biết mã thẻ.");
+            java.nio.file.Path f = chooseImage();
+            if (f == null) return;
+            byte[] jpg = Photos.prepare(f);
+            photos.save(infoId.getText(), jpg);
+            showPhoto(infoPhotoView, jpg, 90, 120, "Chưa có ảnh");
+            say("Đã cập nhật ảnh thành viên.", true);
+        }));
+        stylePhoto(infoPhotoView, 90, 120);
         Ui.RoundPanel form = Ui.card(new BorderLayout());
         JPanel c = cardColumn(form, "Thông tin thành viên", "Cần xác thực PIN ở trang “Mã PIN” trước. Mã thẻ và ngày đăng ký không sửa được.");
         c.add(Ui.block("Mã thẻ (chỉ đọc)", infoId)); c.add(Ui.block("Ngày đăng ký (chỉ đọc)", infoDate));
         c.add(Ui.block("Họ tên", infoName)); c.add(Ui.block("Số điện thoại", infoPhone));
+        JPanel pr = new JPanel(new BorderLayout(Ui.S3, 0)); pr.setOpaque(false);
+        pr.add(infoPhotoView, BorderLayout.WEST); pr.add(changePhoto, BorderLayout.CENTER);
+        c.add(Ui.block("Ảnh thành viên", pr));
         c.add(Ui.buttonRow(read, save));
         return twoColumn(form, previewColumn(infoPreview, "Hồ sơ đang lưu trên thẻ"));
     }
 
     private JComponent techPage() {
         JButton readEnc = Ui.primary("Đọc dữ liệu mã hóa"), auth = Ui.primary("Xác thực thẻ"), fake = Ui.secondary("Thử thẻ giả");
+        readEnc.setEnabled(session.can(Session.Perm.TECH_VIEW));
+        readEnc.setToolTipText(readEnc.isEnabled() ? null : "Chỉ quản trị được xem dữ liệu mã hóa trên thẻ");
         readEnc.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.TECH_VIEW);
             needCard();
             byte[] d = service.encryptedData();
             aesOut.setText("IV (16 byte, đổi mỗi lần ghi):\n" + hex(d, 0, 16)
@@ -457,6 +545,124 @@ public final class MainWindow extends JFrame {
         return twoColumn(a, b);
     }
 
+    // ---------- Ảnh ----------
+    private static void stylePhoto(JLabel l, int w, int h) {
+        l.setPreferredSize(new Dimension(w, h)); l.setMinimumSize(new Dimension(w, h));
+        l.setOpaque(true); l.setBackground(Color.WHITE); l.setForeground(Ui.MUTED); l.setFont(Ui.font(Ui.T_CAPTION, false));
+        l.setBorder(BorderFactory.createLineBorder(Ui.BORDER));
+        l.getAccessibleContext().setAccessibleName("Ảnh thành viên");
+    }
+
+    private static void showPhoto(JLabel l, byte[] jpeg, int w, int h, String empty) {
+        if (jpeg == null) { l.setIcon(null); l.setText(empty); }
+        else { l.setText(null); l.setIcon(Photos.icon(jpeg, w, h)); }
+    }
+
+    /** Hộp chọn ảnh JPG/PNG; null nếu người dùng hủy. */
+    private java.nio.file.Path chooseImage() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("Chọn ảnh thành viên");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Ảnh (jpg, jpeg, png)", "jpg", "jpeg", "png"));
+        return fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION ? fc.getSelectedFile().toPath() : null;
+    }
+
+    // ---------- Quản trị: mở khóa thẻ ----------
+    private JComponent unlockPage() {
+        JButton read = Ui.secondary("Đọc thẻ cần mở khóa"), go = Ui.primary("Mở khóa thẻ");
+        stylePhoto(unlockPhotoView, 180, 240);
+        read.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.UNLOCK_CARD);
+            needCard();
+            refreshStatus();
+            CardService.PinStatus st = service.pinStatus();
+            if (!st.issued) throw new IllegalStateException("Thẻ chưa phát hành, không có gì để mở khóa.");
+            unlockCardId = service.cardId();
+            unlockConfirm.setSelected(false); unlockPw.setText("");
+            Profile p = members != null ? members.find(unlockCardId) : null;
+            byte[] ph = photos.find(unlockCardId);
+            showPhoto(unlockPhotoView, ph, 180, 240, "Không có ảnh");
+            String state = st.triesLeft == 0 ? "PIN đang BỊ KHÓA" : "PIN còn " + st.triesLeft + "/" + st.maxTries + " lần thử (chưa khóa)";
+            unlockInfo.setText("<html><div style='width:300px'><b>" + unlockCardId + "</b><br>"
+                    + (p != null ? p.name.replace("<", "&lt;") + "<br>" + p.phone : "Không có hồ sơ trong database (nếu dùng chế độ file thì không có tên/SĐT).")
+                    + "<br><br>" + state + "</div></html>");
+            if (ph == null) say("Thẻ " + unlockCardId + " chưa có ảnh nên không đối chiếu được. Bổ sung ảnh ở trang Hồ sơ (khách nhập PIN) trước khi mở khóa.", false);
+        }));
+        go.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.UNLOCK_CARD);
+            needCard();
+            if (unlockCardId == null) throw new IllegalStateException("Bấm “Đọc thẻ cần mở khóa” trước.");
+            if (!unlockCardId.equals(service.cardId())) throw new IllegalStateException("Thẻ trong đầu đọc đã khác thẻ vừa đọc. Hãy đọc lại.");
+            if (photos.find(unlockCardId) == null) throw new IllegalStateException("Thẻ chưa có ảnh: không thể đối chiếu người mở khóa.");
+            if (!unlockConfirm.isSelected()) throw new IllegalStateException("Hãy đối chiếu ảnh với người đến mở khóa và đánh dấu xác nhận.");
+            if (!auth.confirmPassword(session, new String(unlockPw.getPassword()))) { unlockPw.setText(""); throw new IllegalArgumentException("Mật khẩu xác nhận không đúng."); }
+            service.unlock(session, users);
+            authenticated = false; unlockPw.setText(""); unlockConfirm.setSelected(false);
+            refreshStatus();
+            say("Đã mở khóa thẻ " + unlockCardId + ". PIN về mặc định " + ApduCommands.DEFAULT_PIN + "; khách phải đổi PIN ở trang “Mã PIN” trước khi dùng thẻ.", true);
+        }));
+        Ui.RoundPanel a = Ui.card(new BorderLayout());
+        JPanel ac = cardColumn(a, "Thẻ cần mở khóa", "Quản trị đối chiếu ảnh dưới đây với người đến mở khóa. Ảnh lấy từ hồ sơ lúc phát hành.");
+        ac.add(Ui.buttonRow(read)); ac.add(Box.createVerticalStrut(Ui.S3));
+        JPanel row = new JPanel(new BorderLayout(Ui.S4, 0)); row.setOpaque(false); row.setAlignmentX(0);
+        row.add(unlockPhotoView, BorderLayout.WEST); row.add(unlockInfo, BorderLayout.CENTER);
+        ac.add(row);
+        Ui.RoundPanel b = Ui.card(new BorderLayout());
+        JPanel bc = cardColumn(b, "Xác nhận và mở khóa", "PUK của thẻ nằm trong két quản trị, chỉ mở được bằng phiên đăng nhập quản trị. Sau khi mở khóa, PIN về mặc định và khách tự đặt PIN mới (quản trị không biết PIN của khách).");
+        unlockConfirm.setOpaque(false); unlockConfirm.setAlignmentX(0);
+        bc.add(unlockConfirm); bc.add(Box.createVerticalStrut(Ui.S3));
+        bc.add(Ui.block("Mật khẩu quản trị", unlockPw));
+        bc.add(Ui.buttonRow(go));
+        return twoColumn(a, b);
+    }
+
+    // ---------- Quản trị: tài khoản ----------
+    private JComponent adminPage() {
+        JButton create = Ui.primary("Tạo tài khoản"), toggle = Ui.secondary("Khóa / mở khóa tài khoản đã chọn");
+        userList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        userList.setVisibleRowCount(10);
+        userList.getAccessibleContext().setAccessibleName("Danh sách tài khoản");
+        Runnable reload = () -> {
+            userModel.clear();
+            try {
+                for (UserStore.User u : users.list())
+                    userModel.addElement(u.username + "   ·   " + u.role.label + "   ·   " + (u.active ? "đang hoạt động" : "đã khóa"));
+            } catch (IOException e) { userModel.addElement("Lỗi đọc danh sách: " + e.getMessage()); }
+        };
+        reload.run();
+        create.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.MANAGE_USERS);
+            if (!new String(newUserPw.getPassword()).equals(new String(newUserPw2.getPassword()))) throw new IllegalArgumentException("Hai lần nhập mật khẩu không khớp.");
+            Session.Role role = newUserRole.getSelectedIndex() == 1 ? Session.Role.ADMIN : Session.Role.STAFF;
+            String name = newUser.getText().trim();
+            auth.createUser(session, name, new String(newUserPw.getPassword()), role);
+            newUser.setText(""); newUserPw.setText(""); newUserPw2.setText("");
+            reload.run();
+            say("Đã tạo tài khoản " + name + " (" + role.label + ").", true);
+        }));
+        toggle.addActionListener(e -> run(() -> {
+            session.require(Session.Perm.MANAGE_USERS);
+            int i = userList.getSelectedIndex();
+            if (i < 0) throw new IllegalArgumentException("Hãy chọn một tài khoản trong danh sách.");
+            UserStore.User u = users.list().get(i);
+            auth.setActive(session, u.username, !u.active);
+            reload.run();
+            say((u.active ? "Đã khóa tài khoản " : "Đã mở khóa tài khoản ") + u.username + ".", true);
+        }));
+
+        Ui.RoundPanel a = Ui.card(new BorderLayout());
+        JPanel ac = cardColumn(a, "Tài khoản", "Quản trị: toàn quyền, mở khóa thẻ, quản lý tài khoản. Nhân viên: phát hành thẻ, kiểm tra thẻ, đọc/sửa hồ sơ sau khi khách nhập PIN.");
+        JScrollPane sp = new JScrollPane(userList); sp.setAlignmentX(0); sp.setPreferredSize(new Dimension(300, 200));
+        ac.add(sp); ac.add(Box.createVerticalStrut(Ui.S3));
+        ac.add(Ui.buttonRow(toggle));
+
+        Ui.RoundPanel b = Ui.card(new BorderLayout());
+        JPanel bc = cardColumn(b, "Tạo tài khoản mới", "Tên đăng nhập: chữ thường, số, dấu . hoặc _ (3–30 ký tự).");
+        bc.add(Ui.block("Tên đăng nhập", newUser)); bc.add(Ui.block("Vai trò", newUserRole));
+        bc.add(Ui.block("Mật khẩu", newUserPw)); bc.add(Ui.block("Nhập lại mật khẩu", newUserPw2));
+        bc.add(Ui.buttonRow(create));
+        return twoColumn(a, b);
+    }
+
     private static JComponent outputBox(JTextArea area) {
         JScrollPane sp = new JScrollPane(area);
         sp.setAlignmentX(0); sp.setPreferredSize(new Dimension(300, 210));
@@ -465,6 +671,7 @@ public final class MainWindow extends JFrame {
     }
 
     private void authenticate(boolean tamper) throws Exception {
+        session.require(Session.Perm.VERIFY_CARD);
         needCard();
         CardService.AuthResult r = service.authenticateCard(tamper);
         rsaOut.setText("Mã thẻ: " + r.cardId + (tamper ? "\nChế độ: MÔ PHỎNG THẺ GIẢ (sửa 1 bit chữ ký)" : "")
@@ -545,6 +752,8 @@ public final class MainWindow extends JFrame {
         say("Đã kết nối thẻ.", true);
     }
 
+    private void closeTransport() { if (transport != null) transport.close(); transport = null; service = null; }
+
     private void disconnect() {
         if (transport != null) transport.close();
         transport = null; service = null; authenticated = false;
@@ -562,7 +771,7 @@ public final class MainWindow extends JFrame {
         String tries = s.triesLeft == 0 ? "PIN đã bị khóa" : "Còn " + s.triesLeft + "/" + s.maxTries + " lần thử";
         setAuth(authenticated ? "Đã xác thực" : "Chưa xác thực", tries, authenticated ? Ui.OK : s.triesLeft == 0 ? Ui.ERR : Ui.MUTED);
         dots.set(s.triesLeft, s.maxTries);
-        triesText.setText(s.triesLeft == 0 ? "PIN đã bị khóa" : "Còn " + s.triesLeft + "/" + s.maxTries + " lần");
+        triesText.setText(s.triesLeft == 0 ? "PIN đã bị khóa" : "Còn " + s.triesLeft + "/" + s.maxTries + " lần" + (s.mustChange ? " · cần đổi PIN mặc định" : ""));
     }
 
     // ---------- Hàm dùng chung ----------
@@ -575,7 +784,7 @@ public final class MainWindow extends JFrame {
         busy(true);
         SwingUtilities.invokeLater(() -> {   // để thanh "Đang xử lý" kịp vẽ trước khi gọi thẻ
             try { a.run(); }
-            catch (ApduException | IllegalArgumentException | IllegalStateException | IOException e) { say(e.getMessage(), false); }
+            catch (ApduException | IllegalArgumentException | IllegalStateException | SecurityException | IOException e) { say(e.getMessage(), false); }
             catch (Exception e) { say("Lỗi: " + e, false); }
             finally { busy(false); }
         });
@@ -615,5 +824,9 @@ public final class MainWindow extends JFrame {
     /** "2026-12-03" -> "12/2026". */
     private static String since(String iso) { return iso.length() >= 7 ? iso.substring(5, 7) + "/" + iso.substring(0, 4) : ""; }
 
-    private static String randomId() { return String.format("MB%06d", new Random().nextInt(1_000_000)); }
+    /** Mã thẻ kế tiếp theo quy tắc (xem Profile.makeCardId); lỗi đọc danh sách thì để trống và báo ở thanh trạng thái. */
+    private String nextId() {
+        try { return trust.nextCardId(); }
+        catch (IOException | RuntimeException e) { return ""; }  // trống: bấm "Phát hành" sẽ báo mã không hợp lệ
+    }
 }

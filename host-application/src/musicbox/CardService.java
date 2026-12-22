@@ -18,8 +18,8 @@ public final class CardService {
     public interface ApduListener { void onApdu(String name, String command, String response); }
 
     public static final class PinStatus {
-        public final int triesLeft, maxTries; public final boolean issued;
-        PinStatus(int t, int m, boolean i) { triesLeft = t; maxTries = m; issued = i; }
+        public final int triesLeft, maxTries; public final boolean issued, mustChange;
+        PinStatus(int t, int m, boolean i, boolean c) { triesLeft = t; maxTries = m; issued = i; mustChange = c; }
     }
 
     /** Kết quả một lần xác thực thẻ bằng RSA (hiện trên màn hình kỹ thuật). */
@@ -45,16 +45,17 @@ public final class CardService {
 
     public PinStatus pinStatus() throws IOException, ApduException {
         byte[] d = send("GET_PIN_TRIES", ApduCommands.getPinTries(), 0, 0);
-        return new PinStatus(d[0], d[1], d[2] == 1);
+        return new PinStatus(d[0], d[1], d[2] == 1, d.length > 3 && d[3] == 1);
     }
 
-    public void issue(String pin, String memberId, String name, String phone) throws IOException, ApduException {
+    /** Phát hành thẻ trống. PIN do applet đặt sẵn (ApduCommands.DEFAULT_PIN), khách phải đổi ở lần dùng đầu. */
+    public void issue(String memberId, String name, String phone, String puk) throws IOException, ApduException {
         String err = Profile.validate(memberId, name, phone);
         if (err != null) throw new IllegalArgumentException(err);
         // kiểm tra TRƯỚC khi ghi thẻ: nếu để register() từ chối sau INIT_CARD thì thẻ bị phát hành dở
         if (trust.has(memberId)) throw new IllegalStateException("Mã thẻ " + memberId + " đã được dùng. Hãy tạo mã mới.");
-        Profile p = new Profile(memberId, name, phone, LocalDate.now());
-        send("INIT_CARD (phát hành)", ApduCommands.initCard(pin, p), 5, ApduCommands.PIN_LEN);
+        Profile p = new Profile(memberId, name, Profile.normalizePhone(phone), LocalDate.now());
+        send("INIT_CARD (phát hành)", ApduCommands.initCard(p, puk), 5 + Profile.SIZE, ApduCommands.PUK_LEN);
         // Phiên phát hành: sinh khóa RSA, lấy khóa công khai và đăng ký vào danh sách tin cậy NGAY, trước khi rời phiên.
         send("GENERATE_RSA_KEY", ApduCommands.generateRsaKey(), 0, 0);
         trust.register(memberId, publicKey());
@@ -110,7 +111,24 @@ public final class CardService {
     }
 
     public void changePin(String oldPin, String newPin) throws IOException, ApduException {
+        String weak = Profile.weakPinReason(oldPin, newPin);
+        if (weak != null) throw new IllegalArgumentException(weak);
         send("CHANGE_PIN", ApduCommands.changePin(oldPin, newPin), 5, 2 * ApduCommands.PIN_LEN);
+    }
+
+    /**
+     * Mở khóa thẻ (chỉ quản trị): lấy PUK đã niêm phong của thẻ này trong kho, mở bằng khóa riêng của két
+     * (chỉ có trong phiên quản trị), gửi UNBLOCK_PIN. Thẻ về PIN mặc định và khách phải đặt lại PIN.
+     */
+    public void unlock(Session by, UserStore users) throws IOException, ApduException {
+        by.require(Session.Perm.UNLOCK_CARD);
+        String id = cardId();
+        String sealed = users.sealedPuk(id);
+        if (sealed == null) throw new IllegalStateException("Không có PUK của thẻ " + id + " trong hệ thống (thẻ phát hành ở máy khác?).");
+        String puk;
+        try { puk = Vault.open(by.vaultKey(), sealed); }
+        catch (GeneralSecurityException e) { throw new IllegalStateException("Không giải mã được PUK của thẻ " + id + ".", e); }
+        send("UNBLOCK_PIN (mở khóa)", ApduCommands.unblockPin(puk), 5, ApduCommands.PUK_LEN);
     }
 
     public Profile readProfile() throws IOException, ApduException {
@@ -118,9 +136,9 @@ public final class CardService {
     }
 
     public void updateProfile(String name, String phone) throws IOException, ApduException {
-        String err = Profile.validate("AAAAAAAA", name, phone);
+        String err = Profile.validateInfo(name, phone);
         if (err != null) throw new IllegalArgumentException(err);
-        send("UPDATE_INFO", ApduCommands.updateInfo(name, phone), 0, 0);
+        send("UPDATE_INFO", ApduCommands.updateInfo(name, Profile.normalizePhone(phone)), 0, 0);
     }
 
     /** Gửi một APDU; maskLen > 0 thì che maskLen byte từ vị trí maskOff khi ghi log. Trả dữ liệu phản hồi nếu SW = 9000. */

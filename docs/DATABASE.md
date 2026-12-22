@@ -18,6 +18,12 @@ docker compose down           # dừng (dữ liệu còn trong volume); thêm -v
 |---|---|---|
 | `cards` | `card_id` (PK), `public_key` (RSA X.509 Base64), `issued_at` | Khóa công khai tin cậy, thay `trusted-cards.properties` |
 | `members` | `card_id` (PK, FK → cards), `full_name`, `phone`, `registered_on`, `updated_at` | Danh bạ khách, tra cứu khi không có thẻ |
+| `users` | `username` (PK), `role` (ADMIN/STAFF), `pw_salt`, `pw_hash` (PBKDF2), `wrapped_key`, `active` | Tài khoản đăng nhập, phân quyền |
+| `app_settings` | `k`, `v` | Khóa công khai của két quản trị (`vault.public`) |
+| `card_puk` | `card_id` (PK), `sealed` | PUK của thẻ, niêm phong RSA-OAEP: chỉ quản trị mở được |
+| `member_photos` | `card_id` (PK), `photo` (JPEG 240x320) | Ảnh đối chiếu khi mở khóa thẻ |
+
+App tự `CREATE TABLE IF NOT EXISTS` bốn bảng mới khi khởi động, nên database tạo từ trước vẫn dùng được. Chế độ file: `data/security.properties` (tài khoản, khóa két, PUK) và `data/photos/*.jpg`.
 
 ## Nguyên tắc
 - **Không bao giờ lưu PIN, khóa AES, khóa riêng RSA.** Chỉ nằm trên thẻ.

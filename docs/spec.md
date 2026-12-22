@@ -33,7 +33,7 @@ Kiến trúc: `UI (Swing) -> CardService (nghiệp vụ) -> CardTransport (PC/SC
 Giao diện desktop, mô tả chức năng (tài liệu này), tạo/đổi/kiểm tra PIN có giới hạn nhập sai, lưu hồ sơ lên thẻ, mã hóa AES, xác thực thẻ RSA.
 
 ## 4. Vòng đời thẻ
-`BLANK` --INIT_CARD (một lần)--> `ISSUED`. Trong ISSUED, PIN có thể ở trạng thái **khóa** (hết 3 lần thử). P1 chưa có lệnh mở khóa: thẻ khóa phải do quầy xử lý bằng chức năng quản trị ở P7 (hiện tại: phát hành thẻ mới).
+`BLANK` --INIT_CARD (một lần)--> `ISSUED`. Thẻ mới có PIN mặc định `123456` và cờ "phải đổi PIN". Trong ISSUED, PIN có thể **khóa** (hết 3 lần thử); quản trị mở khóa bằng PUK (UNBLOCK_PIN) sau khi đối chiếu ảnh: PIN về mặc định, khách phải đổi lại.
 
 ## 5. Dữ liệu hồ sơ trên thẻ (77 byte bản rõ; EEPROM chỉ lưu IV + ciphertext)
 | Offset | Dài | Nội dung |
@@ -47,9 +47,25 @@ Giao diện desktop, mô tả chức năng (tài liệu này), tạo/đổi/ki�
 
 Số nguyên nhiều byte dùng big-endian. Tên tối đa 48 byte UTF-8 (khoảng 25 ký tự tiếng Việt có dấu).
 
-## 6. Quy tắc PIN
-- 6 ký tự '0'–'9'. Applet dùng `OwnerPIN`, 3 lần thử. Đúng thì bộ đếm về 3; sai thì giảm; về 0 thì khóa vĩnh viễn (trong P1).
+## 6. Quy tắc PIN và PUK
+- PIN: 6 ký tự '0'–'9'. Applet dùng `OwnerPIN`, 3 lần thử. Đúng thì bộ đếm về 3; sai thì giảm; về 0 thì khóa cho tới khi quản trị mở khóa.
+- **PIN mặc định** `123456` do thẻ đặt lúc phát hành. Chưa đổi PIN thì đọc/sửa hồ sơ bị chặn (6986). PIN mới không được yếu (giống nhau, dãy liên tiếp), không trùng PIN mặc định hoặc PIN cũ.
 - Đổi PIN cần PIN cũ (sai cũng bị tính lần thử). Sau khi đổi, phải nhập lại PIN.
+- **PUK quản trị** (8 số, 5 lần thử): sinh ngẫu nhiên lúc phát hành, ghi vào thẻ, và niêm phong bằng khóa công khai của két quản trị trước khi lưu DB. Nhân viên không đọc lại được; PUK sai 5 lần thì thẻ không mở khóa được nữa.
+
+## 6b. Dữ liệu hồ sơ
+- Mã thẻ `MB` + 5 số thứ tự + 1 số kiểm tra Luhn. SĐT VN 10 số (03/05/07/08/09), chấp nhận nhập +84 và chuẩn hóa về 0.
+
+## 6c. Phân quyền
+| Quyền | Quản trị | Nhân viên |
+|---|---|---|
+| Phát hành thẻ, kiểm thẻ thật (RSA), đọc/sửa hồ sơ (khách nhập PIN) | có | có |
+| Xem dữ liệu mã hóa trên thẻ | có | không |
+| Mở khóa thẻ | có | không |
+| Quản lý tài khoản | có | không |
+- Đăng nhập khi mở app (PBKDF2, khóa tạm 30 giây sau 5 lần sai). Lần chạy đầu tạo quản trị đầu tiên và két (RSA-2048; khóa riêng bọc bằng mật khẩu quản trị, AES-GCM).
+- Quyền được kiểm ở tầng nghiệp vụ, không chỉ ẩn nút. Mở khóa còn cần PUK, mà PUK chỉ mở được bằng khóa riêng của két trong phiên quản trị: nhân viên gọi thẳng APDU cũng không có PUK.
+- Mở khóa thẻ: quản trị đối chiếu ảnh thành viên (lưu ở DB, JPEG 240x320, bắt buộc lúc phát hành), tick xác nhận, nhập lại mật khẩu.
 - Trạng thái "đã nhập PIN" mất khi chọn lại applet / rút thẻ.
 - Đọc và sửa hồ sơ chỉ khi đã nhập PIN.
 
@@ -61,6 +77,8 @@ Số nguyên nhiều byte dùng big-endian. Tên tối đa 48 byte UTF-8 (khoả
 ## 7b. Mô hình đe dọa và giới hạn
 - Chặn: đọc/sửa hồ sơ khi không biết PIN; dò PIN; phát hành lại để xóa khóa; đọc EEPROM thấy bản rõ; thẻ giả không có khóa riêng; dùng lại chữ ký cũ.
 - **Không chặn:** nghe lén APDU (PIN và hồ sơ đi dạng rõ, không secure messaging); tấn công relay; sửa ciphertext (không MAC); ai cầm thẻ trống đều gọi được INIT_CARD; sửa file danh sách tin cậy trên máy quầy.
+- Phân quyền chỉ do phần mềm quầy áp dụng cho việc dùng app; applet không biết ai đang đăng nhập. Điều ngăn nhân viên mở khóa thẻ là PUK niêm phong (cần khóa riêng của két), không phải nút bị ẩn. Ai chiếm được CSDL và mật khẩu quản trị thì mở khóa được mọi thẻ.
+- Ảnh thành viên nằm ở CSDL, không gắn mật mã với thẻ: sửa CSDL là đổi được ảnh đối chiếu. Chưa có nhật ký kiểm toán, chưa có đổi mật khẩu tài khoản.
 - GET_CARD_ID và SIGN_CHALLENGE không cần PIN (để kiểm thẻ trước khi khách nhập PIN), nên mã thẻ đọc được tự do.
 - GET_ENCRYPTED_DATA chỉ để demo; đặt `DEBUG_BUILD = false` cho bản cuối.
 

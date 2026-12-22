@@ -23,3 +23,11 @@
 - Lần chạy đầu ngay sau restart simulator lỗi SCARD_E_PROTO_MISMATCH, chạy lại thì đạt; chưa rõ nguyên nhân.
 - Còn lại cho M2: user demo theo demo-script, chụp ảnh UI; UI chưa được kiểm tự động trên thẻ.
 - Tài liệu: docs/defense/P2-P4.md, qa.md, demo-script.md, theory-map.md; scripts/reset-demo.bat.
+
+## Sửa theo góp ý của cô (2026-12-06) — host đã build + test không cần thẻ; applet CHƯA build/test trên JCIDE
+- Mã thẻ có quy tắc `MB` + 5 số thứ tự + Luhn; SĐT VN 10 số, chuẩn hóa +84; kiểm ở host và applet.
+- PIN mặc định `123456` do thẻ đặt, cờ "phải đổi PIN" (6986 tới khi đổi), PIN mới không được yếu.
+- Phân quyền: đăng nhập, vai trò Quản trị/Nhân viên, két RSA niêm phong PUK của thẻ.
+- Mở khóa thẻ bằng PUK (lệnh 0x23), đối chiếu ảnh thành viên (lưu DB), nhập lại mật khẩu.
+- Test: `scripts	est-profile.bat` (19), `test-auth.bat` (21), `test-photo.bat` (8) chạy được ngay. `scripts/test.sh` (thẻ thật) đã cập nhật nhưng cần build lại applet trong JCIDE, cài lại, reset simulator.
+- **Giao thức đổi** (INIT_CARD 85 byte, GET_PIN_TRIES 4 byte, thêm UNBLOCK_PIN): đã cập nhật docs/apdu-spec.md. Thẻ/applet cũ không tương thích.

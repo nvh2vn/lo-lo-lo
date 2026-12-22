@@ -14,12 +14,14 @@ import javacardx.crypto.*;
  *  - Mỗi lệnh = một APDU: CLA INS P1 P2 Lc Data (Bài 1, Bài 4).
  *
  * Bảng lệnh (CLA = 0x80, P1 = P2 = 0):
- *   10 INIT_CARD      phát hành thẻ (chỉ khi thẻ còn trống, chỉ một lần)
+ *   10 INIT_CARD      phát hành thẻ (chỉ khi thẻ còn trống, chỉ một lần); PIN đặt sẵn = PIN mặc định, khách phải đổi;
+ *                     kèm PUK quản trị 8 số (để quản trị mở khóa thẻ, xem docs/apdu-spec.md)
  *   11 GET_INFO       đọc hồ sơ (cần đã nhập đúng PIN)
  *   12 UPDATE_INFO    sửa tên + số điện thoại (cần đã nhập đúng PIN)
  *   20 VERIFY_PIN     nhập PIN
- *   21 CHANGE_PIN     đổi PIN (gửi PIN cũ + PIN mới)
- *   22 GET_PIN_TRIES  số lần thử còn lại, số lần tối đa, trạng thái thẻ
+ *   21 CHANGE_PIN     đổi PIN (gửi PIN cũ + PIN mới); PIN mới không được yếu / trùng PIN mặc định / trùng PIN cũ
+ *   22 GET_PIN_TRIES  số lần thử còn lại, số lần tối đa, trạng thái thẻ, cờ "phải đổi PIN"
+ *   23 UNBLOCK_PIN    mở khóa thẻ bằng PUK quản trị: PIN về mặc định, khách phải đặt PIN mới
  *   13 GET_CARD_ID    đọc mã thẻ 8 byte (không cần PIN, để host biết dùng khóa công khai nào)
  *   14 GET_ENCRYPTED_DATA  (chỉ bản demo) đọc IV + ciphertext của hồ sơ
  *   70 GENERATE_RSA_KEY    sinh cặp khóa RSA (một lần, ngay sau INIT_CARD trong cùng phiên phát hành)
@@ -39,6 +41,7 @@ public class smart_card extends Applet {
     private static final byte INS_VERIFY_PIN = (byte) 0x20;
     private static final byte INS_CHANGE_PIN = (byte) 0x21;
     private static final byte INS_GET_PIN_TRIES = (byte) 0x22;
+    private static final byte INS_UNBLOCK_PIN = (byte) 0x23;
 
     private static final byte INS_GET_CARD_ID = (byte) 0x13;
     private static final byte INS_GET_ENCRYPTED_DATA = (byte) 0x14; // không dùng 6x/9x: bị cấm làm INS trên T=0
@@ -64,10 +67,18 @@ public class smart_card extends Applet {
     // ----- Status word tự định nghĩa (ngoài ISO7816) -----
     private static final short SW_PIN_BLOCKED = (short) 0x6983;
     private static final short SW_PIN_WRONG_BASE = (short) 0x63C0; // 63Cx, x = số lần thử còn lại
+    private static final short SW_PUK_WRONG_BASE = (short) 0x63D0; // 63Dx, x = số lần thử PUK còn lại
+    private static final short SW_PUK_BLOCKED = (short) 0x6984;    // PUK hết lượt: thẻ không mở khóa được nữa
+    private static final short SW_PIN_CHANGE_REQUIRED = (short) 0x6986; // PIN vẫn là PIN mặc định: phải CHANGE_PIN trước
 
     // ----- PIN -----
     private static final byte PIN_LEN = 6;
     private static final byte PIN_MAX_TRIES = 3;
+    /** PUK quản trị: 8 chữ số, 5 lần thử. Chỉ quản trị đọc được PUK trong CSDL (đã niêm phong), nhân viên thì không. */
+    private static final byte PUK_LEN = 8;
+    private static final byte PUK_MAX_TRIES = 5;
+    /** PIN mặc định đặt sẵn lúc phát hành ("123456"). Khách phải đổi trước khi đọc/sửa hồ sơ. */
+    private static final byte[] DEFAULT_PIN = { '1', '2', '3', '4', '5', '6' };
 
     // ----- Bố cục hồ sơ trong EEPROM (77 byte) -----
     private static final short MAX_NAME_LEN = 48;   // tên UTF-8, tối đa 48 byte
@@ -88,9 +99,11 @@ public class smart_card extends Applet {
     private static final byte STATE_ISSUED = 1;
 
     private final OwnerPIN pin;     // OwnerPIN: đếm lần sai và tự khóa do JCRE quản lý
+    private final OwnerPIN adminPin; // PUK quản trị (chưa dùng cho tới lệnh UNBLOCK_PIN)
     private final byte[] cipherProfile; // persistent: hồ sơ đã mã hóa (80 byte)
     private final byte[] iv;            // persistent: IV của lần ghi gần nhất (16 byte)
     private byte state;                 // persistent
+    private boolean mustChangePin;      // persistent: true từ lúc phát hành tới khi CHANGE_PIN thành công
     private boolean rsaReady;           // persistent: đã sinh khóa RSA chưa (chỉ một lần)
 
     private final AESKey aesKey;        // persistent, không bao giờ xuất ra ngoài
@@ -110,6 +123,7 @@ public class smart_card extends Applet {
     /** Cấp phát toàn bộ bộ nhớ ở đây; không new trong process() vì EEPROM không thu hồi được. */
     private smart_card() {
         pin = new OwnerPIN(PIN_MAX_TRIES, PIN_LEN);
+        adminPin = new OwnerPIN(PUK_MAX_TRIES, PUK_LEN);
         cipherProfile = new byte[ENC_LEN];
         iv = new byte[IV_LEN];
         state = STATE_BLANK;
@@ -127,6 +141,7 @@ public class smart_card extends Applet {
     /** Khi applet bị bỏ chọn: xóa trạng thái "đã nhập PIN" (cờ validated). */
     public void deselect() {
         pin.reset();
+        adminPin.reset();
     }
 
     public void process(APDU apdu) {
@@ -161,6 +176,9 @@ public class smart_card extends Applet {
         case INS_GET_PIN_TRIES:
             getPinTries(apdu);
             break;
+        case INS_UNBLOCK_PIN:
+            unblockPin(apdu);
+            break;
         case INS_GET_CARD_ID:
             getCardId(apdu);
             break;
@@ -182,7 +200,8 @@ public class smart_card extends Applet {
     }
 
     /**
-     * INIT_CARD (80 10 00 00 Lc): Data = PIN(6 ký tự '0'-'9') + hồ sơ(77 byte).
+     * INIT_CARD (80 10 00 00 55): Data = hồ sơ(77 byte) + PUK(8 chữ số) = 85 byte.
+     * PIN được đặt là PIN mặc định, mustChangePin = true; PUK vào adminPin.
      * Điều kiện: thẻ đang BLANK. Trả: 9000 | 6985 (đã phát hành) | 6700 | 6A80 (dữ liệu sai).
      * Ghi PIN + hồ sơ + đổi trạng thái trong MỘT giao dịch nguyên tử: mất điện giữa chừng thì không có gì được ghi.
      */
@@ -190,13 +209,14 @@ public class smart_card extends Applet {
         if (state != STATE_BLANK) {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
-        receiveExactly(apdu, (short) (PIN_LEN + PROFILE_LEN));
+        receiveExactly(apdu, (short) (PROFILE_LEN + PUK_LEN));
         byte[] buf = apdu.getBuffer();
-        short pinOff = ISO7816.OFFSET_CDATA;
-        short profOff = (short) (pinOff + PIN_LEN);
-        checkPinFormat(buf, pinOff);
+        short profOff = ISO7816.OFFSET_CDATA;
+        short pukOff = (short) (profOff + PROFILE_LEN);
+        checkDigits(buf, pukOff, PUK_LEN);
+        checkCardId(buf, (short) (profOff + ID_OFF));
         checkTextField(buf[(short) (profOff + NAME_LEN_OFF)], MAX_NAME_LEN);
-        checkTextField(buf[(short) (profOff + PHONE_LEN_OFF)], MAX_PHONE_LEN);
+        checkPhone(buf, (short) (profOff + PHONE_LEN_OFF));
         checkDate(buf, (short) (profOff + DATE_OFF));
 
         // Khóa AES mới, ngẫu nhiên, sinh ngay trên thẻ
@@ -207,9 +227,11 @@ public class smart_card extends Applet {
         encryptWorkToOut();
 
         JCSystem.beginTransaction();
-        pin.update(buf, pinOff, PIN_LEN);
+        pin.update(DEFAULT_PIN, (short) 0, PIN_LEN);
+        adminPin.update(buf, pukOff, PUK_LEN);
         storeEncrypted();
         state = STATE_ISSUED;
+        mustChangePin = true;
         JCSystem.commitTransaction();
         session[0] = 1; // cho phép GENERATE_RSA_KEY trong phiên phát hành này
         clearWork();
@@ -240,7 +262,7 @@ public class smart_card extends Applet {
         byte[] buf = apdu.getBuffer();
         short d = ISO7816.OFFSET_CDATA;
         checkTextField(buf[d], MAX_NAME_LEN);
-        checkTextField(buf[(short) (d + PHONE_LEN_OFF - NAME_LEN_OFF)], MAX_PHONE_LEN);
+        checkPhone(buf, (short) (d + PHONE_LEN_OFF - NAME_LEN_OFF));
         // giải mã hồ sơ cũ -> sửa đoạn tên + SĐT -> mã hóa lại với IV MỚI (cùng bản rõ vẫn ra ciphertext khác)
         decryptToWork();
         Util.arrayCopyNonAtomic(buf, d, work, NAME_LEN_OFF, UPDATE_LEN);
@@ -263,7 +285,8 @@ public class smart_card extends Applet {
 
     /**
      * CHANGE_PIN (80 21 00 00 0C): Data = PIN cũ(6) + PIN mới(6).
-     * PIN cũ được kiểm tra như VERIFY_PIN (sai cũng bị tính lần thử). Sau khi đổi, phải nhập lại PIN mới.
+     * PIN cũ được kiểm tra như VERIFY_PIN (sai cũng bị tính lần thử). PIN mới phải đủ mạnh (xem checkNewPin).
+     * Đổi xong thì hết nghĩa vụ đổi PIN, nhưng phải nhập lại PIN mới.
      */
     private void changePin(APDU apdu) {
         requireIssued();
@@ -272,19 +295,52 @@ public class smart_card extends Applet {
         short oldOff = ISO7816.OFFSET_CDATA;
         short newOff = (short) (oldOff + PIN_LEN);
         checkPinFormat(buf, newOff);
-        checkPinAttempt(buf, oldOff);
+        checkPinAttempt(buf, oldOff);   // kiểm PIN cũ trước: PIN cũ sai vẫn bị tính lần thử, và không lộ luật PIN mới cho người không biết PIN
+        checkNewPin(buf, oldOff, newOff);
+        JCSystem.beginTransaction();
         pin.update(buf, newOff, PIN_LEN); // update() cũng xóa cờ validated và đặt lại bộ đếm
+        mustChangePin = false;
+        JCSystem.commitTransaction();
     }
 
-    /** GET_PIN_TRIES (80 22 00 00 03): trả [còn lại, tối đa, trạng thái thẻ]. Không cần PIN. */
+    /**
+     * UNBLOCK_PIN (80 23 00 00 08): Data = PUK(8 chữ số). Đúng PUK thì PIN về PIN mặc định, đủ lượt thử, và
+     * khách phải đổi PIN (quản trị không bao giờ biết PIN của khách). Sai: 63Dx (còn x lần); hết lượt: 6984.
+     * Không cần nhập PIN trước (thẻ đang khóa mà).
+     */
+    private void unblockPin(APDU apdu) {
+        requireIssued();
+        receiveExactly(apdu, PUK_LEN);
+        byte[] buf = apdu.getBuffer();
+        checkDigits(buf, ISO7816.OFFSET_CDATA, PUK_LEN);
+        if (adminPin.getTriesRemaining() == 0) {
+            ISOException.throwIt(SW_PUK_BLOCKED);
+        }
+        if (!adminPin.check(buf, ISO7816.OFFSET_CDATA, PUK_LEN)) {
+            short left = adminPin.getTriesRemaining();
+            if (left == 0) {
+                ISOException.throwIt(SW_PUK_BLOCKED);
+            }
+            ISOException.throwIt((short) (SW_PUK_WRONG_BASE + left));
+        }
+        JCSystem.beginTransaction();
+        pin.resetAndUnblock();
+        pin.update(DEFAULT_PIN, (short) 0, PIN_LEN);
+        mustChangePin = true;
+        JCSystem.commitTransaction();
+        adminPin.reset(); // quyền PUK chỉ dùng cho đúng lệnh này
+    }
+
+    /** GET_PIN_TRIES (80 22 00 00 04): trả [còn lại, tối đa, trạng thái thẻ, 1 nếu phải đổi PIN]. Không cần PIN. */
     private void getPinTries(APDU apdu) {
         byte[] buf = apdu.getBuffer();
         buf[0] = pin.getTriesRemaining();
         buf[1] = PIN_MAX_TRIES;
         buf[2] = state;
+        buf[3] = (byte) (mustChangePin ? 1 : 0);
         apdu.setOutgoing();
-        apdu.setOutgoingLength((short) 3);
-        apdu.sendBytes((short) 0, (short) 3);
+        apdu.setOutgoingLength((short) 4);
+        apdu.sendBytes((short) 0, (short) 4);
     }
 
     /** GET_CARD_ID (80 13 00 00 08): trả 8 byte mã thẻ. Không cần PIN. */
@@ -426,6 +482,9 @@ public class smart_card extends Applet {
         if (!pin.isValidated()) {
             ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
+        if (mustChangePin) {
+            ISOException.throwIt(SW_PIN_CHANGE_REQUIRED);
+        }
     }
 
     /** Nhận dữ liệu lệnh và bắt buộc Lc đúng bằng expected, nếu không 6700. */
@@ -439,12 +498,88 @@ public class smart_card extends Applet {
         }
     }
 
+    /**
+     * PIN mới bị từ chối (6A80) nếu: trùng PIN mặc định, trùng PIN cũ, 6 chữ số giống nhau (000000),
+     * hoặc dãy liên tiếp tăng/giảm (123456, 654321).
+     */
+    private void checkNewPin(byte[] buf, short oldOff, short newOff) {
+        if (Util.arrayCompare(buf, newOff, DEFAULT_PIN, (short) 0, PIN_LEN) == 0
+                || Util.arrayCompare(buf, newOff, buf, oldOff, PIN_LEN) == 0) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+        boolean same = true;
+        boolean up = true;
+        boolean down = true;
+        for (short i = 1; i < PIN_LEN; i++) {
+            short diff = (short) (buf[(short) (newOff + i)] - buf[(short) (newOff + i - 1)]);
+            same = same && diff == 0;
+            up = up && diff == 1;
+            down = down && diff == -1;
+        }
+        if (same || up || down) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+    }
+
     private void checkPinFormat(byte[] buf, short off) {
-        for (short i = 0; i < PIN_LEN; i++) {
+        checkDigits(buf, off, PIN_LEN);
+    }
+
+    /** n byte từ off phải đều là ký tự '0'-'9', nếu không 6A80. */
+    private void checkDigits(byte[] buf, short off, short n) {
+        for (short i = 0; i < n; i++) {
             byte c = buf[(short) (off + i)];
             if (c < (byte) '0' || c > (byte) '9') {
                 ISOException.throwIt(ISO7816.SW_WRONG_DATA);
             }
+        }
+    }
+
+    /**
+     * Mã thẻ: 'M' 'B' + 6 chữ số, 6 chữ số này phải thỏa Luhn (chữ số cuối là số kiểm tra). Host cũng sinh mã theo đúng quy tắc.
+     */
+    private void checkCardId(byte[] buf, short off) {
+        if (buf[off] != (byte) 'M' || buf[(short) (off + 1)] != (byte) 'B') {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+        short sum = 0;
+        for (short i = 0; i < 6; i++) {             // i = 0 là chữ số cuối (số kiểm tra)
+            short d = (short) (buf[(short) (off + 7 - i)] - '0');
+            if (d < 0 || d > 9) {
+                ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+            }
+            if ((i & 1) == 1) {
+                d = (short) (d * 2);
+                if (d > 9) {
+                    d = (short) (d - 9);
+                }
+            }
+            sum = (short) (sum + d);
+        }
+        if ((short) (sum % 10) != 0) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+    }
+
+    /**
+     * SĐT Việt Nam đã chuẩn hóa: đúng 10 chữ số, bắt đầu 0, chữ số thứ hai thuộc {3,5,7,8,9}.
+     * lenOff là vị trí byte độ dài, dữ liệu SĐT nằm ngay sau đó bên trong khối cố định 15 byte
+     * (hồ sơ: PHONE_OFF = PHONE_LEN_OFF + 1; lệnh UPDATE_INFO cũng vậy).
+     */
+    private void checkPhone(byte[] buf, short lenOff) {
+        if (buf[lenOff] != 10) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+        short p = (short) (lenOff + 1);
+        for (short i = 0; i < 10; i++) {
+            byte c = buf[(short) (p + i)];
+            if (c < (byte) '0' || c > (byte) '9') {
+                ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+            }
+        }
+        byte second = buf[(short) (p + 1)];
+        if (buf[p] != (byte) '0' || second == (byte) '0' || second == (byte) '1' || second == (byte) '2' || second == (byte) '4' || second == (byte) '6') {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
     }
 
