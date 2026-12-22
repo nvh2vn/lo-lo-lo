@@ -38,11 +38,10 @@ public final class Db {
 
     public Connection open() throws SQLException { return DriverManager.getConnection(url, user, password); }
 
-    /** Kiểm tra kết nối và có đủ bảng; ném IllegalStateException với hướng dẫn tiếng Việt nếu chưa sẵn sàng. */
+    /** Kiểm tra kết nối (bảng còn thiếu do Schema tạo); ném IllegalStateException với hướng dẫn tiếng Việt nếu chưa sẵn sàng. */
     public void check() {
         try (Connection c = open(); Statement s = c.createStatement()) {
-            s.executeQuery("SELECT 1 FROM cards LIMIT 1").close();
-            s.executeQuery("SELECT 1 FROM members LIMIT 1").close();
+            s.executeQuery("SELECT 1").close();
         } catch (SQLException e) {
             throw new IllegalStateException("Không dùng được database (" + describe() + "): " + e.getMessage()
                     + "\nHãy chạy \"docker compose up -d\" trong thư mục dự án và chờ container báo healthy,"

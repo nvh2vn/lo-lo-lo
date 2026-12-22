@@ -103,7 +103,7 @@ final class Ui {
     }
 
     /** Biểu tượng điều hướng vẽ bằng nét vector 1.6px. */
-    enum Glyph { HOME, CARD, KEY, USER, SHIELD, PLUG }
+    enum Glyph { HOME, CARD, KEY, USER, SHIELD, PLUG, WALLET, ROOM, NOTE, CHART }
 
     static Icon glyph(Glyph kind, int size, Color color) {
         return new Icon() {
@@ -126,6 +126,14 @@ final class Ui {
                         Path2D p = new Path2D.Float(); p.moveTo(10, 2.5); p.lineTo(16.5, 5); p.lineTo(16.5, 10);
                         p.curveTo(16.5, 14, 13.5, 16.5, 10, 17.5); p.curveTo(6.5, 16.5, 3.5, 14, 3.5, 10); p.lineTo(3.5, 5); p.closePath(); g.draw(p);
                         Path2D t = new Path2D.Float(); t.moveTo(7, 10); t.lineTo(9.2, 12.2); t.lineTo(13, 8); g.draw(t); break; }
+                    case WALLET:
+                        g.draw(new RoundRectangle2D.Float(2.5f, 5.5f, 15, 11, 3, 3)); g.drawLine(5, 5, 13, 3); g.drawOval(12, 10, 2, 2); break;
+                    case ROOM:
+                        g.draw(new RoundRectangle2D.Float(4.5f, 2.5f, 11, 15, 2, 2)); g.drawLine(12, 10, 12, 11); g.drawLine(2, 17, 18, 17); break;
+                    case NOTE:
+                        g.drawLine(8, 15, 8, 4); g.drawLine(8, 4, 16, 3); g.drawLine(16, 3, 16, 13); g.drawOval(4, 13, 4, 4); g.drawOval(12, 11, 4, 4); break;
+                    case CHART:
+                        g.drawLine(3, 17, 17, 17); g.drawLine(5, 14, 5, 11); g.drawLine(10, 14, 10, 4); g.drawLine(15, 14, 15, 8); break;
                     default: {
                         g.draw(new RoundRectangle2D.Float(5, 6, 10, 6, 2, 2)); g.drawLine(8, 3, 8, 6); g.drawLine(12, 3, 12, 6);
                         g.drawLine(10, 12, 10, 17); }
@@ -143,7 +151,7 @@ final class Ui {
             setContentAreaFilled(false); setBorderPainted(false); setFocusPainted(false); setOpaque(false);
             setHorizontalAlignment(SwingConstants.LEFT); setIconTextGap(S3);
             setFont(font(T_BODY + 1, false));
-            setBorder(BorderFactory.createEmptyBorder(S2 + 2, S3, S2 + 2, S3));
+            setBorder(BorderFactory.createEmptyBorder(S2 - 1, S3, S2 - 1, S3));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addFocusListener(new java.awt.event.FocusAdapter() {
                 public void focusGained(java.awt.event.FocusEvent e) { repaint(); }
@@ -281,6 +289,39 @@ final class Ui {
         return p;
     }
 
+    /** Bảng dữ liệu chỉ đọc. Đổ dữ liệu bằng fill(). */
+    static JTable table(String... columns) {
+        JTable t = new JTable(new javax.swing.table.DefaultTableModel(columns, 0) { @Override public boolean isCellEditable(int r, int c) { return false; } });
+        t.setRowHeight(30); t.setFont(font(T_BODY, false)); t.setShowGrid(false); t.setShowHorizontalLines(true); t.setGridColor(BORDER);
+        t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION); t.setSelectionBackground(SELECTED); t.setSelectionForeground(TEXT);
+        t.getTableHeader().setFont(font(T_LABEL, true)); t.getTableHeader().setReorderingAllowed(false); t.setFillsViewportHeight(true);
+        return t;
+    }
+
+    static void fill(JTable t, java.util.List<Object[]> rows) {
+        javax.swing.table.DefaultTableModel m = (javax.swing.table.DefaultTableModel) t.getModel();
+        m.setRowCount(0);
+        for (Object[] r : rows) m.addRow(r);
+        for (int c = 0; c < t.getColumnCount(); c++) {      // chiều rộng cột theo nội dung
+            int w = 60;
+            for (int i = -1; i < Math.min(t.getRowCount(), 50); i++) {
+                Object v = i < 0 ? t.getColumnName(c) : t.getValueAt(i, c);
+                w = Math.max(w, t.getFontMetrics(font(T_BODY, i < 0)).stringWidth(v == null ? "" : v.toString()) + 24);
+            }
+            t.getColumnModel().getColumn(c).setPreferredWidth(Math.min(w, 340));
+        }
+    }
+
+    static JScrollPane scroll(JTable t, int height) {
+        JScrollPane sp = new JScrollPane(t); sp.setAlignmentX(Component.LEFT_ALIGNMENT); sp.setPreferredSize(new Dimension(300, height));
+        sp.setBorder(BorderFactory.createLineBorder(BORDER, 1, true)); return sp;
+    }
+
+    /** Ô trong bảng của dòng đang chọn, hoặc null. */
+    static String selected(JTable t, int column) {
+        int i = t.getSelectedRow(); Object v = i < 0 ? null : t.getValueAt(i, column); return v == null ? null : v.toString();
+    }
+
     static JSeparator divider() {
         JSeparator s = new JSeparator(); s.setForeground(BORDER); s.setAlignmentX(Component.LEFT_ALIGNMENT);
         s.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1)); return s;
@@ -310,11 +351,12 @@ final class Ui {
 
     /** Hình thẻ thành viên: nền phẳng, chip, mã thẻ, tên, SĐT, ngày. */
     static class CardView extends JComponent {
-        private String id = "MB000000", name = "HỌ VÀ TÊN", phone = "", since = "";
+        private static final String NO_ID = "HN0100000000000";
+        private String id = NO_ID, name = "HỌ VÀ TÊN", phone = "", since = "";
         CardView() { setPreferredSize(new Dimension(340, 200)); setMinimumSize(new Dimension(300, 180)); }
         @Override public javax.accessibility.AccessibleContext getAccessibleContext() { if (accessibleContext == null) { accessibleContext = new AccessibleJComponent() { }; accessibleContext.setAccessibleName("Xem trước thẻ thành viên"); } return accessibleContext; }
         void set(String id, String name, String phone, String since) {
-            this.id = id.isEmpty() ? "MB000000" : id; this.name = name.isEmpty() ? "HỌ VÀ TÊN" : name.toUpperCase();
+            this.id = id.length() != 15 ? NO_ID : id; this.name = name.isEmpty() ? "HỌ VÀ TÊN" : name.toUpperCase();
             this.phone = phone; this.since = since; repaint();
         }
         @Override protected void paintComponent(Graphics g0) {
@@ -328,10 +370,8 @@ final class Ui {
             g.setColor(new Color(0xE2B659)); g.fillRoundRect(22, 72, 40, 30, 6, 6);
             g.setColor(new Color(0x92702A)); g.drawRoundRect(22, 72, 40, 30, 6, 6); g.drawLine(22, 87, 62, 87); g.drawLine(42, 72, 42, 102);
             g.setColor(Color.WHITE);
-            g.setFont(mono(24f).deriveFont(Font.BOLD));
-            StringBuilder sp = new StringBuilder();
-            for (char c : id.toCharArray()) sp.append(c).append(' ');
-            g.drawString(sp.toString().trim(), 22, 138);
+            g.setFont(mono(22f).deriveFont(Font.BOLD));   // đơn vị · ngày cấp · thứ tự · số kiểm tra
+            g.drawString(id.substring(0, 4) + " " + id.substring(4, 10) + " " + id.substring(10, 14) + " " + id.substring(14), 22, 138);
             g.setFont(font(14f, true)); g.drawString(truncate(g, name, w - 44), 22, h - 34);
             g.setFont(font(12f, false)); g.setColor(new Color(0xCBD5E1));
             g.drawString(phone, 22, h - 14);

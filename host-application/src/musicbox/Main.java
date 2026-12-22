@@ -24,7 +24,13 @@ public final class Main {
         try {
             Db db = Db.load(Paths.get("db.properties"));
             UserStore users;
-            if (db != null) { db.check(); users = new UserStore(db); }
+            if (db != null) {
+                db.check();
+                if (Schema.needsUpgrade(db) && JOptionPane.showConfirmDialog(null, "Database này do bản cũ tạo (mã thẻ 8 ký tự).\nNâng cấp để dùng tiếp? Dữ liệu cũ được giữ nguyên, nhưng thẻ cũ phải phát hành lại theo mã 15 ký tự.",
+                        "Music Box – Nâng cấp database", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) System.exit(0);
+                Schema.apply(db);
+                users = new UserStore(db);
+            }
             else users = new UserStore(Paths.get("data", "security.properties"));
             AuthService auth = new AuthService(users);
             Session session = LoginDialog.ask(auth);
