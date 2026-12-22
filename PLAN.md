@@ -15,14 +15,25 @@ Không làm phát nhạc thật hay điều khiển thiết bị. Yếu tố "mu
 | M2 | Giữ M1 + mã hóa dữ liệu thẻ bằng AES + xác thực thẻ bằng RSA | P2–P4 |
 | Cuối kỳ | Desktop ↔ thẻ, CSDL, chức năng đã chốt, báo cáo Word + PowerPoint | P5–P8 |
 
-### Phân loại chức năng
-- **MVP (bắt buộc):** phát hành, PIN, hồ sơ AES, RSA, DB thành viên, nạp tiền, thanh toán, số dư, lịch sử.
-- **Mở rộng (chỉ làm khi MVP xong và còn thời gian):** tích điểm/hạng, thống kê doanh thu, khóa/phục hồi thẻ, bài yêu thích, chống replay nâng cao.
+### Phân loại chức năng (cập nhật 22/12/2026)
+Mốc cuối kỳ yêu cầu đủ chức năng đã mô tả trong bài toán, nên phạm vi bám theo 11 chức năng ở `docs/spec.md` mục 2.
+
+| Nhóm | Chức năng | Trạng thái | Phase |
+|---|---|---|---|
+| Đã có code | Phát hành, PIN, PUK, hồ sơ AES, RSA, phân quyền, ảnh, DB thẻ + khóa công khai | Applet bản mới chưa có log test trên JCIDE | P1–P4 |
+| Bắt buộc | Khóa AES bọc bằng PIN, mã thẻ mới | Chưa làm | P4b |
+| Bắt buộc | Số dư, nạp tiền, thanh toán, lịch sử | Chưa làm | P6a |
+| Bắt buộc | Phòng, phiên hát, tính tiền theo giờ | Chưa làm | P6b |
+| Bắt buộc theo spec | Khóa/thu hồi thẻ, báo cáo doanh thu, tích điểm + hạng, phòng VIP theo hạng | Chưa làm | P7a |
+| Bắt buộc | Báo cáo Word, PowerPoint, demo | Chưa làm | P8 |
+| Nếu còn thời gian | Danh sách/tìm kiếm thành viên, danh mục bài hát, bài yêu thích, thẻ ký biên nhận | Chưa làm | P7b |
+
+Nếu trễ lịch, cắt P7b trước, rồi tới phòng VIP, rồi tích điểm + hạng. Chức năng nào bị cắt thì phải bỏ khỏi `spec.md` và báo cáo, và hỏi giảng viên trước.
 
 ## 2. Công nghệ và ràng buộc
 - JCIDE là môi trường build và giả lập chính. jCardSim **chỉ** được dùng theo phương án B (mục 4), không thay thế JCIDE khi lấy bằng chứng nghiệm thu.
 - Java Card SDK / JDK: xác định từ JCIDE và project mẫu trước khi chọn. Applet không dùng API Java SE, không `int`/`String`/`List`, không cấp phát trong `process()`.
-- Desktop: Java Swing, FlatLaf nếu tương thích, Maven (hoặc wrapper), SQLite từ P5.
+- Desktop: Java Swing, FlatLaf nếu tương thích, build bằng `scripts/build.bat`, MySQL 8.4 qua Docker (thay cho SQLite dự kiến ban đầu).
 - Giao tiếp APDU: kênh cụ thể (PC/SC, socket, adapter) do spike P0 quyết định, không giả định.
 - Git: `git init` + `.gitignore` ở P0. Không commit PIN thật, khóa bí mật, dữ liệu cá nhân, file cấu hình chứa bí mật.
 
@@ -37,12 +48,19 @@ Không làm phát nhạc thật hay điều khiển thiết bị. Yếu tố "mu
 | # | Câu hỏi | Mặc định |
 |---|---|---|
 | D1 | Phiên bản JCIDE, SDK, JDK (kết quả `java -version`, `javac -version`) | Lấy từ máy ở P0 |
-| D2 | Yêu cầu của giảng viên về AES: khóa gắn PIN hay khóa ngẫu nhiên trên thẻ? | Khóa ngẫu nhiên sinh trên thẻ, chỉ dùng được sau khi xác thực PIN. Nếu giảng viên yêu cầu dẫn xuất từ PIN thì đổi ở P2 |
+| D2 | Yêu cầu của giảng viên về AES: khóa gắn PIN hay khóa ngẫu nhiên trên thẻ? | **Đổi ngày 22/12/2026:** khóa dữ liệu (DEK) ngẫu nhiên sinh trên thẻ, lưu dạng đã mã hóa AES bằng khóa dẫn xuất từ PIN (KEK). Chi tiết ở P4b |
 | D3 | Cách desktop giao tiếp JCIDE theo yêu cầu giảng viên (nếu có) | Theo kết quả spike P0 |
 | D4 | Yếu tố "music" | Danh mục bài hát có giá trong DB (P5) + 3–5 bài yêu thích lưu trên thẻ (mở rộng) |
-| D5 | Hạn nghiệm thu M1, M2, cuối kỳ | Chưa có; điền ngày vào mục 6 khi biết |
+| D5 | Hạn nghiệm thu M1, M2, cuối kỳ | M1: 30/11/2026. M2: 14/12/2026. Cuối kỳ: dự kiến 28/12/2026 |
 | D6 | Đơn vị tiền | VND, số dư 4 byte (hai `short` ghép), không làm tròn nghìn đồng |
 | D7 | Chính sách điểm (mở rộng) | 1 điểm / 10.000đ thực trả; Member 0–99, Silver 100–499 giảm 5%, Gold 500–999 giảm 10%, Platinum ≥1.000 giảm 15% |
+| D8 | Quy tắc mã thẻ | Đơn vị cấp (4) + ngày cấp YYMMDD (6) + thứ tự cấp trong ngày (4) + số kiểm tra Luhn (1) = 15 ký tự. Ví dụ dạng `HN01` `261222` `0001` + số kiểm tra. Mã đơn vị `HN01` là tạm, chờ người dùng chốt |
+| D9 | Hàm dẫn xuất khóa từ PIN (giảng viên cho tùy chọn) | SHA-256 lặp N vòng với salt ngẫu nhiên, lấy 16 byte đầu. N chọn theo thời gian đo trên simulator |
+| D10 | Giới hạn tiền | Số dư tối đa 10.000.000đ; mỗi giao dịch 1.000đ–5.000.000đ |
+| D11 | Giá phòng (số liệu demo) | Thường 60.000đ/giờ, VIP 120.000đ/giờ; tính theo phút, làm tròn lên, tối thiểu 30 phút; tiền làm tròn lên 1.000đ |
+| D12 | Phòng VIP | Từ hạng Gold trở lên |
+| D13 | Ai được nạp tiền | Nhân viên và quản trị; khách nhập PIN và thẻ kiểm mã xác thực (MAC) của quầy |
+| D14 | Thẻ mất | Khóa mã thẻ trong DB, phát hành thẻ mới; quản trị chuyển số dư cuối cùng theo DB |
 
 ## 4. Quy tắc xử lý khi JCIDE không nối được desktop
 1. P0 có một spike giới hạn thời gian (đề xuất tối đa 2–3 ngày) để tìm kênh APDU thật tới simulator JCIDE.
@@ -63,7 +81,7 @@ Không làm phát nhạc thật hay điều khiển thiết bị. Yếu tố "mu
 - **Đơn giản hơn khéo léo:** applet là một lớp chính, `process()` là một `switch` theo INS gọi tới từng hàm xử lý ngắn (mỗi hàm một lệnh). Không dùng design pattern, reflection, generic phức tạp hay thư viện ngoài khi không thật cần.
 - **Hằng số có tên:** INS, status word, offset, độ dài đặt thành hằng có tên (`INS_VERIFY_PIN`, `MAX_NAME_LEN`…), không để số ma thuật.
 - **Comment tiếng Việt** ở đầu mỗi hàm applet: lệnh APDU nào, điều kiện trước (đã xác thực PIN chưa…), dữ liệu vào/ra, status word trả về, và kiến thức môn học liên quan (EEPROM/RAM, giao dịch nguyên tử, ép kiểu `short`…).
-- **Host tách lớp rõ, ít tầng:** UI (Swing) → Service (nghiệp vụ) → CardTransport (gửi APDU) / Repository (SQLite). Một lớp `ApduCommands` duy nhất tạo mọi APDU để dễ chỉ vào khi bị hỏi.
+- **Host tách lớp rõ, ít tầng:** UI (Swing) → Service (nghiệp vụ) → CardTransport (gửi APDU) / Repository (MySQL). Một lớp `ApduCommands` duy nhất tạo mọi APDU để dễ chỉ vào khi bị hỏi.
 - **Tên biến, tên lớp tiếng Anh nhất quán; thông báo UI tiếng Việt.**
 - Mỗi thay đổi lớn phải giải thích được trong 2–3 câu; nếu không giải thích gọn được thì đơn giản hóa lại.
 
@@ -133,22 +151,103 @@ Phase chỉ được coi là xong khi người dùng đã đọc `Px.md` và là
 - Cập nhật `demo-script.md` phần M2 và `qa.md` (câu hỏi về AES/RSA thường gặp nhất khi bảo vệ).
 - Nghiệm thu: toàn bộ M1 + M2 có bằng chứng; người dùng tự demo được M2 theo kịch bản. **Dừng, người dùng duyệt M2.**
 
+### P4b — Bọc khóa AES bằng PIN và mã thẻ mới (làm trước P6, chưa code)
+Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví tiền vì đổi bố cục dữ liệu trên thẻ.
+
+**Hai khóa**
+- DEK: AES-128 ngẫu nhiên, sinh trên thẻ lúc phát hành, mã hóa hồ sơ (CBC, IV mới mỗi lần ghi như hiện tại).
+- KEK: dẫn xuất từ PIN theo D9, chỉ dùng để mã hóa DEK. Không lưu KEK.
+- EEPROM lưu: `saltPin`, `AES(KEK_PIN, DEK)`, `saltPuk`, `AES(KEK_PUK, DEK)`, IV + hồ sơ đã mã hóa. Không lưu DEK dạng rõ.
+- DEK đã giải mã chỉ nằm ở khóa transient (`TYPE_AES_TRANSIENT_DESELECT`), mất khi rút thẻ hoặc chọn lại applet.
+
+**Luồng**
+| Lệnh | Xử lý khóa |
+|---|---|
+| INIT_CARD | Sinh DEK, bọc một bản bằng PIN mặc định và một bản bằng PUK |
+| VERIFY_PIN | `OwnerPIN` đúng thì tính KEK, giải mã DEK vào RAM |
+| CHANGE_PIN | Mở DEK bằng PIN cũ, bọc lại bằng PIN mới với salt mới; hồ sơ không phải mã hóa lại |
+| UNBLOCK_PIN (mất PIN) | Mở DEK bằng PUK, bọc lại bằng PIN mặc định, bắt khách đổi PIN |
+
+- Đổi PIN và bản bọc DEK phải nằm trong cùng một giao dịch nguyên tử; tính khóa xong mới `beginTransaction`.
+- Giữ `OwnerPIN` (3 lần thử): PIN 6 số chỉ có 1 triệu khả năng nên KDF không thay được giới hạn nhập sai.
+
+**Mã thẻ (D8)**
+- Lưu ngoài phần mã hóa, vì xác thực RSA cần đọc mã trước khi khách nhập PIN.
+- Đổi 8 -> 15 ký tự ở applet, `Profile`, `ApduCommands`, 4 bảng DB, ảnh và test. Thứ tự đếm lại theo từng đơn vị và từng ngày, tối đa 9999.
+- Thẻ cũ phải phát hành lại. Xóa hoặc chuyển đổi DB demo cũ: hỏi người dùng trước.
+
+**Sửa kèm**
+- Ngắt kết nối phải xóa form hồ sơ, và chỉ cho lưu khi mã thẻ trong đầu đọc khớp thẻ vừa đọc (hiện có thể ghi hồ sơ thẻ A lên thẻ B).
+- Cập nhật chữ cũ ở trang Tổng quan, `spec.md`, `apdu-spec.md`, `demo-script.md`, tài liệu ôn bảo vệ.
+
+**Nghiệm thu (thẻ mới trên JCIDE, lưu log)**
+- Đọc hồ sơ đúng sau đổi PIN, sau mở khóa bằng PUK và sau khi chọn lại applet.
+- Chưa nhập PIN thì không đọc được; sau UNBLOCK_PIN, PIN cũ không dùng được.
+- Đọc mã thẻ và xác thực RSA được khi chưa nhập PIN; mã sai đơn vị, ngày hoặc Luhn bị từ chối.
+- Hồi quy toàn bộ `CardFlowTest`.
+
+**Giới hạn ghi vào báo cáo:** ai chép được toàn bộ EEPROM có thể dò PIN ngoại tuyến; thẻ chưa đổi PIN mặc định thì lớp bọc gần như không có tác dụng.
+
 ### P5 — Database và thành viên (MVP)
-- SQLite: members, cards, trusted_public_keys, employees, songs, rooms, sessions, transactions; khóa ngoại, unique, migration.
+- Ưu tiên (22/12/2026): giảng viên quan tâm DB lưu mã thẻ và khóa công khai (đã có ở bảng `cards`), không quan tâm thông tin người dùng. Trang danh sách/tìm kiếm thành viên làm sau P6.
+- Đã có (MySQL): `cards`, `members`, `users`, `app_settings`, `card_puk`, `member_photos`. Bảng phòng, phiên, giao dịch thêm ở P6–P7.
 - Đăng nhập nhân viên/admin (password hash phù hợp), quản lý/tra cứu thành viên, trạng thái thẻ, danh mục bài hát có giá. DB không lưu PIN hay private key.
 - Nghiệm thu: CRUD, phân quyền, liên kết thẻ ↔ thành viên đúng, dữ liệu còn sau restart.
 
-### P6 — Ví và thanh toán (MVP)
-- Số dư 4 byte (VND). Mở/đóng phiên, host tính phí theo thời gian + bảng giá, applet giữ số dư.
-- Nạp tiền: cần xác thực quản trị **ngay trên thẻ** (cơ chế chọn ở P0, ví dụ khóa/PIN admin riêng), không chỉ ở UI. Thanh toán: cần PIN, số dư đủ, số tiền dương, chống tràn.
-- Mỗi giao dịch có mã/counter tăng dần để chống lặp. Cập nhật số dư trong transaction nguyên tử. Mất kết nối sau commit: đối soát số dư thẻ với DB, không gửi lại lệnh trừ tiền mù quáng.
-- Nghiệm thu: nạp, thanh toán, thiếu tiền, lệnh không quyền, tràn số, giao dịch trùng, mất kết nối + đối soát. Lịch sử giao dịch khớp DB.
+### P6a — Ví trên thẻ: số dư, nạp tiền, thanh toán, lịch sử (bắt buộc)
+**Dữ liệu trên thẻ** (mã hóa bằng DEK của P4b)
+- Khối ví: số dư 4 byte, số thứ tự giao dịch (counter) 2 byte, điểm 2 byte.
+- Nhật ký vòng 10 giao dịch gần nhất, mỗi bản ghi 16 byte: counter 2, loại 1, số tiền 4, số dư sau 4, thời gian 5.
+- Số 4 byte xử lý bằng hai `short` (so sánh không dấu, cộng/trừ có nhớ, chống tràn), không dùng `int`.
 
-### P7 — Mở rộng (tùy thời gian, mỗi mục độc lập)
-- Tích điểm/hạng theo D7; thống kê doanh thu; khóa/phục hồi thẻ có xác thực quản trị (không có lệnh reset PIN công khai); bài yêu thích trên thẻ.
-- Chốt từng mục với người dùng trước khi code. Nghiệm thu từng mục theo biên và làm tròn.
+**Lệnh**
+| Lệnh | Điều kiện | Xử lý trên thẻ |
+|---|---|---|
+| TOPUP | PIN + MAC đúng | Kiểm counter, MAC, giới hạn tiền; cộng số dư |
+| PAY | PIN | Kiểm counter, số tiền, đủ số dư; trừ tiền, cộng điểm |
+| GET_WALLET | PIN | Trả số dư, điểm, counter |
+| GET_HISTORY | PIN | Trả tối đa 10 giao dịch gần nhất |
+
+- Số dư, điểm, counter và nhật ký ghi trong cùng một giao dịch nguyên tử.
+- Số tiền, thời gian do máy quầy gửi; thẻ không có đồng hồ nên không kiểm được thời gian.
+
+**Chống tự nạp tiền**
+- Mỗi thẻ có khóa nạp riêng `K_topup = HMAC(K_master, mã thẻ)`, ghi xuống thẻ lúc phát hành.
+- MAC = HMAC-SHA256 trên (nhãn lệnh, mã thẻ, counter kế tiếp, số tiền, thời gian). Gửi lại lệnh cũ sẽ sai counter.
+- `K_master` chỉ lưu dạng đã bọc bằng mật khẩu từng tài khoản, theo cách `Vault` đang làm. Tài khoản cũ phải tạo lại hoặc bọc bổ sung.
+
+**DB và mất kết nối**
+- Bảng `transactions`: mã thẻ, counter, loại, số tiền, số dư sau, phiên hát, nhân viên, thời gian, trạng thái; UNIQUE (mã thẻ, counter).
+- Ghi `PENDING` trước khi gửi lệnh, xong chuyển `DONE`. Nếu mất kết nối, đọc counter và lịch sử trên thẻ để đối soát; không tự gửi lại lệnh.
+
+**Giao diện:** trang Ví (số dư, nạp tiền, lịch sử trên thẻ và trong DB).
+
+**Nghiệm thu:** nạp/trả đúng; thiếu tiền; số tiền 0 hoặc vượt giới hạn; tràn số; chưa nhập PIN; MAC sai; gửi lại lệnh cũ; rút thẻ giữa chừng rồi đối soát; đủ 11 giao dịch thì bản ghi cũ nhất bị thay.
+
+### P6b — Phòng và phiên hát (bắt buộc)
+- Bảng `rooms` (tên, loại, giá/giờ, trạng thái) và `sessions` (phòng, mã thẻ, giờ vào, giờ ra, đơn giá lúc mở, tiền gốc, giảm giá, thực trả, trạng thái).
+- **Mở phiên:** xác thực thẻ RSA -> kiểm thẻ không bị khóa -> kiểm phòng trống và quyền VIP -> ghi giờ vào. Một thẻ chỉ có một phiên đang mở.
+- **Đóng phiên:** tính tiền theo D11 -> trừ ưu đãi hạng -> khách nhập PIN -> PAY -> đóng phiên. Thiếu tiền thì nạp thêm rồi thanh toán lại, phiên vẫn mở.
+- Quản trị thêm/sửa/ngưng phòng và giá. Đổi giá không ảnh hưởng phiên đang mở.
+- Demo không cần chờ một giờ: hàm tính tiền nhận giờ vào/ra làm tham số, test bằng dữ liệu mẫu.
+- **Nghiệm thu:** 0, 30, 31, 60, 61 phút; phiên qua nửa đêm; phòng đang dùng; thẻ có hai phiên; thiếu tiền; thanh toán lỗi không làm mất phiên.
+
+### P7a — Nghiệp vụ còn lại theo spec
+- **Tích điểm, hạng (D7):** thẻ cộng điểm trong lệnh PAY; nạp tiền không được điểm. Hạng tính từ điểm; ưu đãi dùng hạng trước lần thanh toán.
+- **Phòng VIP (D12):** app kiểm khi mở phiên.
+- **Khóa/thu hồi thẻ:** cột trạng thái trong `cards` (ACTIVE, LOST, REVOKED), kèm lý do và người thực hiện. Thẻ không ACTIVE bị chặn mở phiên, nạp tiền, thanh toán.
+- **Cấp lại thẻ mất (D14):** chỉ quản trị; thẻ mới có mã mới, số dư chuyển bằng giao dịch loại TRANSFER; mỗi thẻ mất chỉ chuyển được một lần.
+- **Báo cáo doanh thu:** theo ngày, tháng, phòng; xuất CSV. Doanh thu tính theo tiền thanh toán; tiền nạp hiển thị riêng vì là tiền khách trả trước.
+- **Nhật ký thao tác và đổi mật khẩu:** ghi ai phát hành, nạp, mở khóa, thu hồi thẻ; đổi mật khẩu phải bọc lại khóa của tài khoản.
+- **Nghiệm thu:** điểm ở biên 99/100, 499/500, 999/1.000; thẻ bị khóa không dùng được dù PIN đúng; tổng báo cáo khớp `transactions`; nhân viên không thu hồi hoặc chuyển số dư được.
+
+### P7b — Nếu còn thời gian
+- Danh sách/tìm kiếm thành viên; danh mục bài hát; bài yêu thích trên thẻ; thẻ ký RSA biên nhận thanh toán.
 
 ### P8 — Kiểm thử, báo cáo và tập bảo vệ
+- **Word:** đặt vấn đề, mô tả bài toán, use case, kiến trúc, thiết kế thẻ và APDU, AES/RSA/bọc khóa, CSDL, giao diện, kết quả test, giới hạn, hướng phát triển.
+- **PowerPoint:** khoảng 12–15 slide, có sơ đồ PIN -> khóa bọc -> khóa dữ liệu -> hồ sơ và luồng xác thực RSA.
+- Bản nộp: chốt với giảng viên việc giữ hay tắt lệnh xem dữ liệu mã hóa (`DEBUG_BUILD`).
 - Hồi quy, lỗi APDU, bảo mật, reset simulator, luồng nghiệp vụ, thử trên máy sạch nếu có thể.
 - README, UML, apdu-spec, báo cáo Word, slide PowerPoint, danh sách giới hạn hệ thống.
 - Báo cáo có chương **"Áp dụng lý thuyết môn học"** lấy từ `theory-map.md` (mục 11).
@@ -160,10 +259,16 @@ Phase chỉ được coi là xong khi người dùng đã đọc `Px.md` và là
 | Phase | Hạn dự kiến |
 |---|---|
 | P0 | … |
-| P1 (M1) | … |
-| P2–P4 (M2) | … |
-| P5–P6 | … |
-| P7–P8 | … |
+| P1 (M1) | 30/11/2026 |
+| P2–P4 (M2) | 14/12/2026 |
+| P4b | 22–23/12/2026 |
+| P6a | 24/12/2026 |
+| P6b | 25/12/2026 |
+| P7a | 26/12/2026 |
+| P8 (Word, PowerPoint, demo) | 27/12/2026, xong trước buổi 28/12 |
+| P7b | Chỉ làm nếu các phase trên xong sớm |
+
+Lịch đề xuất, chưa có ngày dự phòng. Mỗi phase applet cần người dùng build và chạy trên JCIDE. Làm Word/PowerPoint song song từ P6a nếu nhóm chia được người.
 
 ## 8. Khâu phát hành thẻ (cần chốt ở P0)
 - Chỉ một chương trình phát hành (issuer tool) làm INIT_CARD và GENERATE_RSA_KEY; hai lệnh này chỉ chạy được khi thẻ ở trạng thái blank và chỉ một lần.
@@ -180,12 +285,15 @@ Phase chỉ được coi là xong khi người dùng đã đọc `Px.md` và là
 | 20 | VERIFY_PIN | P1 |
 | 21 | CHANGE_PIN | P1 |
 | 22 | GET_PIN_TRIES | P1 |
-| 60 | GET_ENCRYPTED_DATA (debug) | P2 |
+| 14 | GET_ENCRYPTED_DATA (debug) | P2 |
+| 23 | UNBLOCK_PIN | P4 |
 | 70 | GENERATE_RSA_KEY (issuance) | P3 |
 | 71 | GET_PUBLIC_KEY | P3 |
 | 72 | SIGN_CHALLENGE | P3 |
-| 30–3F | Ví: TOPUP, PAY, GET_BALANCE, GET_TXN_COUNTER | P6 |
-| 40–4F | Mở rộng: điểm, khóa/phục hồi, bài yêu thích | P7 |
+| 30 / 31 / 32 / 33 | TOPUP / PAY / GET_WALLET / GET_HISTORY | P6a |
+| 40–4F | Bài yêu thích (nếu làm) | P7b |
+
+Thêm ở P6a: `6988` MAC sai, `6A84` vượt giới hạn tiền, `6A90` không đủ số dư (tự định nghĩa).
 
 Status word: `9000`, `63Cx`, `6700`, `6982`, `6983`, `6985`, `6A80`, `6A82`, `6A84`, `6A86`, `6B00`, `6D00`, `6E00`, `6F00`. Không đổi protocol giữa host và applet khi chưa cập nhật `docs/apdu-spec.md` và được người dùng duyệt.
 
