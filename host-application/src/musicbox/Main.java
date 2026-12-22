@@ -26,7 +26,6 @@ public final class Main {
             UserStore users;
             if (db != null) { db.check(); users = new UserStore(db); }
             else users = new UserStore(Paths.get("data", "security.properties"));
-            users.ensureSchema();
             AuthService auth = new AuthService(users);
             Session session = LoginDialog.ask(auth);
             if (session == null) System.exit(0);

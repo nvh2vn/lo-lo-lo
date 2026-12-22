@@ -65,17 +65,18 @@ public final class TrustStore {
         try (OutputStream out = Files.newOutputStream(file)) { props.store(out, "Khoa cong khai tin cay (ma the -> RSA X.509 Base64)"); }
     }
 
-    /** Mã thẻ kế tiếp: số thứ tự lớn nhất đã đăng ký + 1 (mã sai quy tắc bị bỏ qua). */
-    public String nextCardId() throws IOException {
-        int max = -1;
+    /** Mã thẻ kế tiếp của đơn vị trong ngày: số thứ tự lớn nhất đã đăng ký + 1. */
+    public String nextCardId(String unit, java.time.LocalDate day) throws IOException {
+        int max = 0; String prefix = Profile.idPrefix(unit, day);
         if (db == null) {
-            for (String id : props.stringPropertyNames()) max = Math.max(max, Profile.serialOf(id));
+            for (String id : props.stringPropertyNames()) if (id.startsWith(prefix)) max = Math.max(max, Profile.serialOf(id));
         } else {
-            try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT card_id FROM cards"); ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) max = Math.max(max, Profile.serialOf(rs.getString(1)));
+            try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("SELECT card_id FROM cards WHERE card_id LIKE ?")) {
+                ps.setString(1, prefix + "%");
+                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) max = Math.max(max, Profile.serialOf(rs.getString(1))); }
             } catch (SQLException e) { throw Db.io(e); }
         }
-        return Profile.makeCardId(max + 1);
+        return Profile.makeCardId(unit, day, max + 1);
     }
 
     public boolean has(String cardId) throws IOException { return stored(cardId) != null; }

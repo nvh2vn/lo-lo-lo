@@ -43,6 +43,20 @@ public class AuthTest {
         Session admin2 = auth.login("qt.hai", "matkhau-qt-02");
         check(Vault.open(admin2.vaultKey(), sealed).equals("48213675"), "quản trị thứ hai mở được PUK bằng mật khẩu của họ");
 
+        // khóa nạp tiền gốc và đổi mật khẩu
+        byte[] k = admin.topupKey("HN0126122200018");
+        check(java.util.Arrays.equals(k, staff.topupKey("HN0126122200018")) && java.util.Arrays.equals(k, admin2.topupKey("HN0126122200018")), "mọi tài khoản mở ra cùng khóa nạp tiền");
+        check(!java.util.Arrays.equals(k, admin.topupKey("HN0126122200026")), "mỗi thẻ một khóa nạp riêng");
+        expect(IllegalArgumentException.class, "đổi mật khẩu: sai mật khẩu cũ bị từ chối", () -> auth.changePassword(staff, "sai-roi-nhe", "matkhau-nv-moi"));
+        auth.changePassword(staff, "matkhau-nv-01", "matkhau-nv-moi");
+        expect(IllegalArgumentException.class, "mật khẩu cũ hết dùng được", () -> auth.login("nv.lan", "matkhau-nv-01"));
+        check(java.util.Arrays.equals(k, auth.login("nv.lan", "matkhau-nv-moi").topupKey("HN0126122200018")), "đổi mật khẩu xong vẫn mở được khóa nạp");
+        expect(SecurityException.class, "nhân viên không đặt lại được mật khẩu người khác", () -> auth.resetPassword(staff, "admin", "matkhau-xx-01"));
+        auth.resetPassword(admin, "nv.lan", "matkhau-nv-01");
+        check(java.util.Arrays.equals(k, auth.login("nv.lan", "matkhau-nv-01").topupKey("HN0126122200018")), "quản trị đặt lại mật khẩu: tài khoản dùng lại được");
+        auth.changePassword(admin2, "matkhau-qt-02", "matkhau-qt-03"); auth.changePassword(admin2, "matkhau-qt-03", "matkhau-qt-02");
+        check(Vault.open(auth.login("qt.hai", "matkhau-qt-02").vaultKey(), sealed).equals("48213675"), "quản trị đổi mật khẩu xong vẫn mở được két");
+
         // khóa tài khoản
         expect(IllegalStateException.class, "không tự khóa mình", () -> auth.setActive(admin, "admin", false));
         auth.setActive(admin, "nv.lan", false);

@@ -7,7 +7,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 
 /**
  * Ảnh thành viên (JPEG đã thu nhỏ) theo mã thẻ. Lưu ở bảng member_photos (database) hoặc thư mục data/photos (chế độ file).
@@ -19,14 +18,6 @@ public final class PhotoStore {
 
     public PhotoStore(Db db) { this.db = db; this.dir = null; }
     public PhotoStore(Path dir) { this.db = null; this.dir = dir; }
-
-    public void ensureSchema() throws IOException {
-        if (db == null) return;
-        try (Connection c = db.open(); Statement s = c.createStatement()) {
-            s.execute("CREATE TABLE IF NOT EXISTS member_photos (card_id CHAR(8) NOT NULL PRIMARY KEY, photo MEDIUMBLOB NOT NULL,"
-                    + " updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        } catch (SQLException e) { throw Db.io(e); }
-    }
 
     public void save(String cardId, byte[] jpeg) throws IOException {
         if (!Profile.isValidCardId(cardId)) throw new IllegalArgumentException("Mã thẻ không hợp lệ.");

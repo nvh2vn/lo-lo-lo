@@ -9,7 +9,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -22,7 +21,7 @@ import java.util.TreeSet;
  */
 public final class UserStore {
     public static final class User {
-        public final String username, salt, hash, wrappedKey;   // wrappedKey: khóa riêng của két bọc bằng mật khẩu (null với nhân viên)
+        public final String username, salt, hash, wrappedKey;   // wrappedKey: khóa bọc bằng mật khẩu (quản trị: khóa riêng của két; nhân viên: khóa nạp tiền gốc)
         public final Session.Role role;
         public final boolean active;
         User(String u, Session.Role r, String s, String h, String w, boolean a) { username = u; role = r; salt = s; hash = h; wrappedKey = w; active = a; }
@@ -39,19 +38,6 @@ public final class UserStore {
     }
 
     public UserStore(Db db) { this.file = null; this.db = db; }
-
-    /** Tạo bảng nếu chưa có (database cũ chạy từ trước khi có phân quyền vẫn dùng được). */
-    public void ensureSchema() throws IOException {
-        if (db == null) return;
-        try (Connection c = db.open(); Statement s = c.createStatement()) {
-            s.execute("CREATE TABLE IF NOT EXISTS users (username VARCHAR(30) NOT NULL PRIMARY KEY, role VARCHAR(10) NOT NULL,"
-                    + " pw_salt VARCHAR(64) NOT NULL, pw_hash VARCHAR(64) NOT NULL, wrapped_key TEXT NULL,"
-                    + " active TINYINT(1) NOT NULL DEFAULT 1, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-            s.execute("CREATE TABLE IF NOT EXISTS app_settings (k VARCHAR(50) NOT NULL PRIMARY KEY, v TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-            s.execute("CREATE TABLE IF NOT EXISTS card_puk (card_id CHAR(8) NOT NULL PRIMARY KEY, sealed TEXT NOT NULL,"
-                    + " created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        } catch (SQLException e) { throw Db.io(e); }
-    }
 
     public static boolean validUsername(String u) { return u != null && u.matches("[a-z0-9_.]{3,30}"); }
 
@@ -95,10 +81,22 @@ public final class UserStore {
         } catch (SQLException e) { throw Db.io(e); }
     }
 
-    // ---------- Khóa công khai của két ----------
+    /** Ghi mật khẩu mới (muối, băm, khóa bọc lại). */
+    public void updatePassword(User u) throws IOException {
+        if (db == null) { props.setProperty("user." + u.username, format(u)); save(); return; }
+        try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement("UPDATE users SET pw_salt = ?, pw_hash = ?, wrapped_key = ? WHERE username = ?")) {
+            ps.setString(1, u.salt); ps.setString(2, u.hash); ps.setString(3, u.wrappedKey); ps.setString(4, u.username); ps.executeUpdate();
+        } catch (SQLException e) { throw Db.io(e); }
+    }
+
+    // ---------- Khóa công khai của két và khóa nạp tiền gốc (niêm phong bằng két) ----------
     public String vaultPublic() throws IOException { return setting(VAULT_KEY); }
 
     public void setVaultPublic(String b64) throws IOException { putSetting(VAULT_KEY, b64); }
+
+    public String sealedMaster() throws IOException { return setting("wallet.master"); }
+
+    public void setSealedMaster(String sealed) throws IOException { putSetting("wallet.master", sealed); }
 
     // ---------- PUK đã niêm phong ----------
     public String sealedPuk(String cardId) throws IOException { return setting("puk." + cardId); }
