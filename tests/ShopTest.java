@@ -12,10 +12,10 @@ import musicbox.*;
 /**
  * Test nghiệp vụ đầu cuối: 3 thẻ giả lập + MySQL. Nạp tiền, phiên hát, thanh toán, mất kết nối, thẻ mất, báo cáo, nhiều thẻ cùng lúc.
  * XÓA SẠCH database đang trỏ tới nên chỉ chạy khi tên database có chữ "test" (hoặc có tham số thứ hai "--wipe").
- * Chạy: scripts/test-shop.bat
+ * Chạy: scripts/test-db.bat (tự bật MySQL tạm và thẻ giả lập)
  */
 public class ShopTest {
-    static int n = 0;
+    static int n = 0, port = Integer.getInteger("port", 9101);
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError("FAIL: " + what); n++; System.out.println("  ok  " + what); }
     interface Call { void run() throws Exception; }
 
@@ -76,8 +76,8 @@ public class ShopTest {
         AuthService auth = new AuthService(users);
         admin = auth.createFirstAdmin("admin", "matkhau-dai-1"); auth.createUser(admin, "nv.lan", "matkhau-nv-01", Session.Role.STAFF); staff = auth.login("nv.lan", "matkhau-nv-01");
 
-        Flaky ft = new Flaky(new SocketTransport(9101));
-        CardService an = new CardService(ft, null, trust), binh = new CardService(new SocketTransport(9102), null, trust), moi = new CardService(new SocketTransport(9103), null, trust);
+        Flaky ft = new Flaky(new SocketTransport(port));
+        CardService an = new CardService(ft, null, trust), binh = new CardService(new SocketTransport(port + 1), null, trust), moi = new CardService(new SocketTransport(port + 2), null, trust);
         String idAn = issue(an, "Nguyễn Văn An", "0912345678"), idBinh = issue(binh, "Trần Thị Bình", "0987654321");
         check(idAn.substring(10, 14).equals("0001") && idBinh.substring(10, 14).equals("0002"), "mã thẻ tăng theo thứ tự cấp trong ngày: " + idAn + ", " + idBinh);
 

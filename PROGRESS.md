@@ -29,5 +29,16 @@
 - PIN mặc định `123456` do thẻ đặt, cờ "phải đổi PIN" (6986 tới khi đổi), PIN mới không được yếu.
 - Phân quyền: đăng nhập, vai trò Quản trị/Nhân viên, két RSA niêm phong PUK của thẻ.
 - Mở khóa thẻ bằng PUK (lệnh 0x23), đối chiếu ảnh thành viên (lưu DB), nhập lại mật khẩu.
-- Test: `scripts	est-profile.bat` (19), `test-auth.bat` (21), `test-photo.bat` (8) chạy được ngay. `scripts/test.sh` (thẻ thật) đã cập nhật nhưng cần build lại applet trong JCIDE, cài lại, reset simulator.
+- Test: `scripts\test-profile.bat` (19), `test-auth.bat` (21), `test-photo.bat` (8) chạy được ngay. `scripts/test.sh` (thẻ thật) đã cập nhật nhưng cần build lại applet trong JCIDE, cài lại, reset simulator.
 - **Giao thức đổi** (INIT_CARD 85 byte, GET_PIN_TRIES 4 byte, thêm UNBLOCK_PIN): đã cập nhật docs/apdu-spec.md. Thẻ/applet cũ không tương thích.
+
+## P4b, P4c, P5, P6a, P6b, P7a, P7b — code xong, test tự động đạt (2026-12-22)
+- Khóa AES bọc bằng PIN và PUK; kênh mã hóa RSA + AES + HMAC; mã thẻ 15 ký tự.
+- Ví, nạp tiền có mã xác thực, thanh toán, nhật ký 10 giao dịch, biên nhận thẻ ký, bài yêu thích.
+- Phòng, phiên hát, điểm/hạng, VIP, báo mất/thu hồi/cấp lại, báo cáo + CSV, nhật ký thao tác, đổi mật khẩu.
+- Nhiều thẻ cùng lúc; bật thẻ giả lập không cần mở JCIDE (`scripts\sim.bat`).
+- **Test** (simulator `jcvm_Default.exe` của JCIDE qua TCP, MySQL 8.4 tạm): applet 117/117, nghiệp vụ 53/53, database đạt, quy tắc 18, mã thẻ/SĐT 20, tài khoản 29, ảnh 8. Log: `docs/evidence/test-2026-12-22.log`.
+- **Giao diện:** đã chạy tự động trọn luồng trên app thật với tài khoản quản trị và nhân viên, 3 thẻ, database tạm; xem ảnh từng trang.
+- Khác kế hoạch: simulator không có RSA-OAEP nên dùng PKCS#1 v1.5; lệnh nạp có thêm điểm để giữ hạng khi cấp lại thẻ.
+- **Chưa chạy:** applet mới qua PC/SC của JCIDE; thẻ vật lý; nâng cấp database thật của nhóm (app sẽ hỏi khi mở).
+- Còn lại: P8 (nhóm tự làm).

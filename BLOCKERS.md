@@ -1,3 +1,6 @@
 # Vấn đề mở
-- (P1) Simulator chạy với `-reset`: mỗi lần khởi động lại xóa applet và dữ liệu thẻ. Dữ liệu còn sau reset chưa kiểm chứng được.
-- Hạn nghiệm thu M1/M2/cuối kỳ (D5) chưa có.
+- **Ngày báo cáo:** kế hoạch ghi 28/12/2026, bạn cùng nhóm ghi 2/1. Cần hỏi lại cô.
+- **`DEBUG_BUILD`:** hỏi cô bản nộp giữ hay tắt lệnh xem dữ liệu mã hóa.
+- **Mã đơn vị cấp** đang để `HN01`; nhóm đổi nếu muốn (`-Dmusicbox.unit=…`).
+- **JCIDE qua PC/SC với applet mới:** chưa chạy. Bản mới mới được test qua cổng TCP của cùng simulator đó.
+- Hình thức nộp "bài thực hành tổng hợp" chưa rõ: xem `docs/defense/bai-thuc-hanh.md`.

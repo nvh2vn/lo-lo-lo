@@ -6,24 +6,32 @@ MySQL 8.4 chạy bằng Docker. Ứng dụng nối qua JDBC thuần (`mysql-conn
 ```powershell
 docker compose up -d          # trong thư mục smart_card_musicbox; chờ container musicbox_mysql báo healthy
 scripts\build.bat run         # app tự đọc host-application\db.properties
-scripts\test-db.bat           # kiểm tra lớp database (14 kiểm tra)
+scripts\test-db.bat           # test database + nghiệp vụ trên MySQL TẠM, không đụng dữ liệu thật
 docker compose down           # dừng (dữ liệu còn trong volume); thêm -v để xóa sạch dữ liệu
 ```
 - Container nghe ở `127.0.0.1:3307` (không mở ra mạng). Tài khoản demo `musicbox` / `musicbox_demo` nằm trong `docker-compose.yml` và `host-application/db.properties` (file này không lên git; mẫu: `db.properties.example`).
 - Không có `db.properties` thì app lưu khóa tin cậy ra file `data/trusted-cards.properties` như trước. Có file mà không kết nối được thì app **báo lỗi và không mở**, không âm thầm chuyển sang file (tránh dữ liệu tin cậy bị chia đôi).
-- Sidebar hiện "Lưu trữ: database" hoặc "Lưu trữ: file cục bộ"; rê chuột để xem đích cụ thể.
+- Rê chuột vào chữ "Đầu đọc thẻ" ở thanh bên để xem nơi lưu dữ liệu.
+- Phòng, ví, báo cáo, tài khoản cần database.
 
-## Lược đồ (`db/schema.sql`, Docker tự chạy lần đầu)
-| Bảng | Cột | Vai trò |
-|---|---|---|
-| `cards` | `card_id` (PK), `public_key` (RSA X.509 Base64), `issued_at` | Khóa công khai tin cậy, thay `trusted-cards.properties` |
-| `members` | `card_id` (PK, FK → cards), `full_name`, `phone`, `registered_on`, `updated_at` | Danh bạ khách, tra cứu khi không có thẻ |
-| `users` | `username` (PK), `role` (ADMIN/STAFF), `pw_salt`, `pw_hash` (PBKDF2), `wrapped_key`, `active` | Tài khoản đăng nhập, phân quyền |
-| `app_settings` | `k`, `v` | Khóa công khai của két quản trị (`vault.public`) |
-| `card_puk` | `card_id` (PK), `sealed` | PUK của thẻ, niêm phong RSA-OAEP: chỉ quản trị mở được |
-| `member_photos` | `card_id` (PK), `photo` (JPEG 240x320) | Ảnh đối chiếu khi mở khóa thẻ |
+## Lược đồ (`db/schema.sql`, nơi duy nhất khai báo bảng)
+| Bảng | Vai trò |
+|---|---|
+| `cards` | Mã thẻ, khóa công khai RSA, trạng thái ACTIVE / LOST / REVOKED kèm lý do, người làm |
+| `members` | Bản sao hồ sơ để tra cứu |
+| `users` | Tài khoản, vai trò, mật khẩu băm PBKDF2, khóa bọc bằng mật khẩu |
+| `app_settings` | Khóa công khai của két, khóa nạp tiền gốc đã niêm phong |
+| `card_puk` | PUK đã niêm phong RSA-OAEP |
+| `member_photos` | Ảnh đối chiếu |
+| `rooms`, `sing_sessions` | Phòng và phiên hát. UNIQUE trên cột sinh `open_room`, `open_card`: DB tự chặn hai phiên mở trên một phòng hoặc một thẻ |
+| `transactions` | Giao dịch ví, PENDING → DONE. UNIQUE (thẻ, số thứ tự) và UNIQUE (`ref_card`): không ghi trùng, thẻ mất chỉ chuyển số dư một lần |
+| `audit_log` | Ai làm gì, lúc nào |
+| `songs` | Danh mục bài hát |
 
-App tự `CREATE TABLE IF NOT EXISTS` bốn bảng mới khi khởi động, nên database tạo từ trước vẫn dùng được. Chế độ file: `data/security.properties` (tài khoản, khóa két, PUK) và `data/photos/*.jpg`.
+**Nâng cấp từ bản cũ:** app thấy database bản cũ (mã thẻ 8 ký tự) thì hỏi trước khi nâng cấp; dữ liệu cũ được giữ. Thẻ cũ không dùng được với applet mới nên phải phát hành lại. Nên sao lưu trước:
+```powershell
+docker exec musicbox_mysql sh -c 'mysqldump --no-tablespaces -umusicbox -pmusicbox_demo musicbox > /tmp/backup.sql'; docker cp musicbox_mysql:/tmp/backup.sql .
+```
 
 ## Nguyên tắc
 - **Không bao giờ lưu PIN, khóa AES, khóa riêng RSA.** Chỉ nằm trên thẻ.
@@ -32,7 +40,7 @@ App tự `CREATE TABLE IF NOT EXISTS` bốn bảng mới khi khởi động, nê
 - `members` có khóa ngoại tới `cards`: khách chỉ lưu được cho thẻ đã đăng ký khóa.
 
 ## Mã nguồn
-`Db.java` (cấu hình và kết nối), `TrustStore.java` (hai nơi lưu: file hoặc database, cùng giao diện), `MemberRepository.java` (bảng `members`). `CardService` và `ApduCommands` không đổi.
+`Db` (kết nối), `Schema` (tạo và nâng cấp bảng), `TrustStore` (khóa tin cậy), `MemberRepository`, `UserStore`, `PhotoStore`, `ShopStore` (SQL phòng, phiên, giao dịch), `ShopService` (nghiệp vụ, kiểm quyền).
 
 ## Xem dữ liệu
 ```powershell

@@ -31,8 +31,8 @@ final class ReportPage implements MainWindow.Page {
         ac.add(Ui.scroll(table, 220)); ac.add(Box.createVerticalStrut(Ui.S3)); ac.add(Ui.buttonRow(go, csv));
         Ui.RoundPanel b = Ui.card(new BorderLayout());
         JPanel bc = MainWindow.cardColumn(b, "Nhật ký thao tác (200 dòng gần nhất)", null);
-        bc.add(Ui.scroll(audit, 420));
-        view.setOpaque(false); view.add(metrics, BorderLayout.NORTH); view.add(MainWindow.twoColumn(a, b), BorderLayout.CENTER);
+        bc.add(Ui.scroll(audit, 260));
+        view.setOpaque(false); view.add(metrics, BorderLayout.NORTH); view.add(a, BorderLayout.CENTER); view.add(b, BorderLayout.SOUTH);
     }
 
     @Override public JComponent view() { return view; }

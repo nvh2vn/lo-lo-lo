@@ -8,7 +8,8 @@ import musicbox.SocketTransport;
 
 /**
  * Bật n thẻ giả lập và cài applet vào từng thẻ (GlobalPlatform SCP02 với khóa thử nghiệm mặc định 40..4F của simulator).
- * Dùng: SimCards <file.cap> <số thẻ> [cổng đầu]. Giữ cửa sổ mở: đóng nó là tắt các thẻ và mất dữ liệu trên thẻ.
+ * Dùng: SimCards <file.cap> <số thẻ> [cổng đầu] [LớpTest tham-số...]. Có lớp test thì chạy test trên các thẻ vừa bật rồi tắt thẻ.
+ * Không có lớp test: giữ cửa sổ mở, đóng nó là tắt các thẻ và mất dữ liệu trên thẻ.
  */
 public class SimCards {
     static final byte[] KEY = hex("404142434445464748494A4B4C4D4E4F"), PKG = hex("1234567890"), APPLET = hex("123456789000");
@@ -33,7 +34,13 @@ public class SimCards {
         }
         for (Thread t : ts) t.join();
         if (!bad.isEmpty()) { System.out.println(bad); System.exit(1); }
-        System.out.println("READY. Dong cua so nay de tat the.");
+        System.out.println(a.length > 3 ? "READY" : "READY. Dong cua so nay de tat the.");
+        if (a.length > 3) {
+            int code = 0;
+            try { Class.forName(a[3]).getMethod("main", String[].class).invoke(null, (Object) Arrays.copyOfRange(a, 4, a.length)); }
+            catch (java.lang.reflect.InvocationTargetException e) { e.getCause().printStackTrace(); code = 1; }
+            System.exit(code);
+        }
         for (Process p : ps) p.waitFor();
     }
 

@@ -1,4 +1,7 @@
 @echo off
-rem Xoa danh sach khoa tin cay cua demo. Sau do khoi dong lai simulator trong JCIDE (F5) de co the moi.
+rem Lam lai demo voi the moi: dong cua so sim.bat roi chay lai. App tu cap ma the tiep theo nen khong trung ma cu.
+rem Script nay chi xoa du lieu luu bang FILE (khi chay app khong co db.properties); database khong bi dung toi.
+echo Se xoa thu muc host-application\data (khoa tin cay luu bang file). Bam Ctrl+C de huy.
+pause
 if exist "%~dp0..\host-application\data" rmdir /s /q "%~dp0..\host-application\data"
-echo Da xoa du lieu demo. Hay khoi dong lai simulator trong JCIDE.
+echo Xong. Muon co the trong moi: dong cua so sim.bat va chay lai scripts\sim.bat

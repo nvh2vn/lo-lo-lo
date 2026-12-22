@@ -7,16 +7,17 @@ import musicbox.MemberRepository;
 import musicbox.Profile;
 import musicbox.TrustStore;
 
-/** Kiểm tra lớp database (cần "docker compose up -d" và host-application/db.properties). Dữ liệu thử được xóa cuối bài. */
+/** Kiểm tra lớp database (scripts/test-db.bat tự bật MySQL tạm). Dữ liệu thử được xóa cuối bài. */
 public class DbTest {
     static int fail;
     static void check(boolean ok, String name) { System.out.println((ok ? "  ok  " : "  LOI ") + name); if (!ok) fail++; }
 
     public static void main(String[] a) throws Exception {
-        Db db = Db.load(Paths.get("host-application", "db.properties"));
+        Db db = Db.load(a.length > 0 ? Paths.get(a[0]) : Paths.get("host-application", "db.properties"));
         if (db == null) { System.out.println("Thiếu host-application/db.properties"); System.exit(2); }
         db.check();
-        String id = String.format("ZT%06d", new java.util.Random().nextInt(1_000_000));
+        musicbox.Schema.apply(db);
+        String id = String.format("ZT%013d", (long) new java.util.Random().nextInt(1_000_000_000));
         KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(2048);
         KeyPair k1 = g.generateKeyPair(), k2 = g.generateKeyPair();
         TrustStore ts = new TrustStore(db); MemberRepository mr = new MemberRepository(db);
@@ -54,6 +55,6 @@ public class DbTest {
             }
         }
         System.out.println(fail == 0 ? "\nTẤT CẢ KIỂM TRA DATABASE ĐẠT" : "\nCÓ " + fail + " KIỂM TRA LỖI");
-        System.exit(fail == 0 ? 0 : 1);
+        if (fail > 0) throw new AssertionError(fail + " lỗi");
     }
 }

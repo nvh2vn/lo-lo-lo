@@ -20,14 +20,16 @@ Mốc cuối kỳ yêu cầu đủ chức năng đã mô tả trong bài toán, 
 
 | Nhóm | Chức năng | Trạng thái | Phase |
 |---|---|---|---|
-| Đã có code | Phát hành, PIN, PUK, hồ sơ AES, RSA, phân quyền, ảnh, DB thẻ + khóa công khai | Applet bản mới chưa có log test trên JCIDE | P1–P4 |
-| Bắt buộc | Khóa AES bọc bằng PIN, mã thẻ mới | Chưa làm | P4b |
-| Bắt buộc | Mã hóa dữ liệu trao đổi thẻ ↔ host bằng khóa phiên trao qua RSA | Chưa làm | P4c |
-| Bắt buộc | Số dư, nạp tiền, thanh toán, lịch sử | Chưa làm | P6a |
-| Bắt buộc | Phòng, phiên hát, tính tiền theo giờ | Chưa làm | P6b |
-| Bắt buộc theo spec | Khóa/thu hồi thẻ, báo cáo doanh thu, tích điểm + hạng, phòng VIP theo hạng | Chưa làm | P7a |
-| Bắt buộc | Báo cáo Word, PowerPoint, demo | Chưa làm | P8 |
-| Nếu còn thời gian | Danh sách/tìm kiếm thành viên, danh mục bài hát, bài yêu thích, thẻ ký biên nhận | Chưa làm | P7b |
+| Đã có code | Phát hành, PIN, PUK, hồ sơ AES, RSA, phân quyền, ảnh, DB thẻ + khóa công khai | Xong, có log test trên simulator | P1–P4 |
+| Bắt buộc | Khóa AES bọc bằng PIN, mã thẻ mới | Xong, test đạt 22/12/2026 | P4b |
+| Bắt buộc | Mã hóa dữ liệu trao đổi thẻ ↔ host bằng khóa phiên trao qua RSA | Xong, test đạt 22/12/2026 | P4c |
+| Bắt buộc | Số dư, nạp tiền, thanh toán, lịch sử | Xong, test đạt 22/12/2026 | P6a |
+| Bắt buộc | Phòng, phiên hát, tính tiền theo giờ | Xong, test đạt 22/12/2026 | P6b |
+| Bắt buộc theo spec | Khóa/thu hồi thẻ, báo cáo doanh thu, tích điểm + hạng, phòng VIP theo hạng | Xong, test đạt 22/12/2026 | P7a |
+| Bắt buộc | Báo cáo Word, PowerPoint, demo | Nhóm tự làm | P8 |
+| Theo ghi chú của cô | Demo nhiều thẻ cùng lúc | Xong | P7c |
+| Theo ghi chú của cô | Bài thực hành tổng hợp, phân công | Có khung, nhóm điền | P7c |
+| Nếu còn thời gian | Danh sách/tìm kiếm thành viên, danh mục bài hát, bài yêu thích, thẻ ký biên nhận | Xong, test đạt 22/12/2026 | P7b |
 
 Nếu trễ lịch, cắt P7b trước, rồi tới phòng VIP, rồi tích điểm + hạng. Chức năng nào bị cắt thì phải bỏ khỏi `spec.md` và báo cáo, và hỏi giảng viên trước.
 
@@ -56,13 +58,13 @@ Nếu trễ lịch, cắt P7b trước, rồi tới phòng VIP, rồi tích đi�
 | D6 | Đơn vị tiền | VND, số dư 4 byte (hai `short` ghép), không làm tròn nghìn đồng |
 | D7 | Chính sách điểm (mở rộng) | 1 điểm / 10.000đ thực trả; Member 0–99, Silver 100–499 giảm 5%, Gold 500–999 giảm 10%, Platinum ≥1.000 giảm 15% |
 | D8 | Quy tắc mã thẻ | Đơn vị cấp (4) + ngày cấp YYMMDD (6) + thứ tự cấp trong ngày (4) + số kiểm tra Luhn (1) = 15 ký tự. Ví dụ dạng `HN01` `261222` `0001` + số kiểm tra. Mã đơn vị `HN01` là tạm, chờ người dùng chốt |
-| D9 | Hàm dẫn xuất khóa từ PIN (giảng viên cho tùy chọn) | SHA-256 lặp N vòng với salt ngẫu nhiên, lấy 16 byte đầu. N chọn theo thời gian đo trên simulator |
+| D9 | Hàm dẫn xuất khóa từ PIN (giảng viên cho tùy chọn) | SHA-256 lặp N vòng với salt ngẫu nhiên, lấy 16 byte đầu. N = 500 |
 | D10 | Giới hạn tiền | Số dư tối đa 10.000.000đ; mỗi giao dịch 1.000đ–5.000.000đ |
 | D11 | Giá phòng (số liệu demo) | Thường 60.000đ/giờ, VIP 120.000đ/giờ; tính theo phút, làm tròn lên, tối thiểu 30 phút; tiền làm tròn lên 1.000đ |
 | D12 | Phòng VIP | Từ hạng Gold trở lên |
 | D13 | Ai được nạp tiền | Nhân viên và quản trị; khách nhập PIN và thẻ kiểm mã xác thực (MAC) của quầy |
 | D14 | Thẻ mất | Khóa mã thẻ trong DB, phát hành thẻ mới; quản trị chuyển số dư cuối cùng theo DB |
-| D15 | Mã hóa trao đổi thẻ ↔ host | Host mã hóa bí mật phiên bằng khóa công khai của thẻ; thẻ giải mã bằng khóa riêng; dữ liệu sau đó mã hóa AES + MAC. Đệm RSA ưu tiên OAEP, nếu simulator không hỗ trợ thì PKCS#1 v1.5 (ghi rõ hạn chế) |
+| D15 | Mã hóa trao đổi thẻ ↔ host | Host mã hóa bí mật phiên bằng khóa công khai của thẻ; thẻ giải mã bằng khóa riêng; dữ liệu sau đó mã hóa AES + MAC. Simulator không hỗ trợ OAEP nên dùng PKCS#1 v1.5, thẻ không báo lỗi đệm |
 
 ### Ba loại khóa theo yêu cầu (22/12/2026)
 | # | Yêu cầu | Cách làm | Nơi lưu | Phase |
@@ -160,7 +162,7 @@ Phase chỉ được coi là xong khi người dùng đã đọc `Px.md` và là
 - Cập nhật `demo-script.md` phần M2 và `qa.md` (câu hỏi về AES/RSA thường gặp nhất khi bảo vệ).
 - Nghiệm thu: toàn bộ M1 + M2 có bằng chứng; người dùng tự demo được M2 theo kịch bản. **Dừng, người dùng duyệt M2.**
 
-### P4b — Bọc khóa AES bằng PIN và mã thẻ mới (làm trước P6, chưa code)
+### P4b — Bọc khóa AES bằng PIN và mã thẻ mới (xong 22/12/2026)
 Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví tiền vì đổi bố cục dữ liệu trên thẻ.
 
 **Hai khóa**
@@ -197,7 +199,7 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 
 **Giới hạn ghi vào báo cáo:** ai chép được toàn bộ EEPROM có thể dò PIN ngoại tuyến; thẻ chưa đổi PIN mặc định thì lớp bọc gần như không có tác dụng.
 
-### P4c — Mã hóa dữ liệu trao đổi bằng khóa phiên RSA (sau P4b, trước P6; chưa code)
+### P4c — Mã hóa dữ liệu trao đổi bằng khóa phiên RSA (xong 22/12/2026)
 RSA-2048 chậm và chỉ mã hóa được gói nhỏ, nên chỉ dùng để trao bí mật phiên; dữ liệu từng lệnh mã hóa bằng AES.
 
 **Mở kênh**
@@ -246,7 +248,7 @@ RSA-2048 chậm và chỉ mã hóa được gói nhỏ, nên chỉ dùng để t
 
 **Chống tự nạp tiền**
 - Mỗi thẻ có khóa nạp riêng `K_topup = HMAC(K_master, mã thẻ)`, ghi xuống thẻ lúc phát hành.
-- MAC nạp tiền (khác MAC của kênh P4c) = HMAC-SHA256 trên (nhãn lệnh, mã thẻ, counter kế tiếp, số tiền, thời gian). Gửi lại lệnh cũ sẽ sai counter.
+- MAC nạp tiền (khác MAC của kênh P4c) = HMAC-SHA256 trên (nhãn lệnh, mã thẻ, loại, counter kế tiếp, số tiền, thời gian, điểm). Điểm chỉ khác 0 khi chuyển từ thẻ mất, để khách giữ hạng. Gửi lại lệnh cũ sẽ sai counter.
 - `K_master` chỉ lưu dạng đã bọc bằng mật khẩu từng tài khoản, theo cách `Vault` đang làm. Tài khoản cũ phải tạo lại hoặc bọc bổ sung.
 
 **DB và mất kết nối**
@@ -276,6 +278,11 @@ RSA-2048 chậm và chỉ mã hóa được gói nhỏ, nên chỉ dùng để t
 
 ### P7b — Nếu còn thời gian
 - Danh sách/tìm kiếm thành viên; danh mục bài hát; bài yêu thích trên thẻ; thẻ ký RSA biên nhận thanh toán.
+
+### P7c — Nhiều thẻ, bài thực hành, phân công (xong phần code)
+- Mỗi thẻ giả lập là một tiến trình simulator ở một cổng TCP (9101, 9102…). `scripts\sim.bat 3` bật thẻ và cài applet, không cần mở JCIDE.
+- App giữ riêng cho từng thẻ: kết nối, kênh mã hóa, trạng thái PIN. Chuyển thẻ bằng tab; "Xác thực tất cả cùng lúc" chạy song song.
+- `docs/defense/bai-thuc-hanh.md`: 10 bài gắn với code. `docs/defense/phan-cong.md`: chia phần, nhóm điền tên.
 
 ### P8 — Kiểm thử, báo cáo và tập bảo vệ
 - **Word:** đặt vấn đề, mô tả bài toán, use case, kiến trúc, thiết kế thẻ và APDU, AES/RSA/bọc khóa, CSDL, giao diện, kết quả test, giới hạn, hướng phát triển.
@@ -307,7 +314,7 @@ Lịch đề xuất, chưa có ngày dự phòng; thêm P4c nên P6a và P6b d�
 - Từ P4c: sinh khóa RSA và mở kênh mã hóa trước, rồi mới INIT_CARD.
 - Public key được lấy và đăng ký vào host **trong cùng phiên phát hành**, trước khi thẻ chuyển sang trạng thái issued. Sau đó host không chấp nhận public key mới cho cùng mã thẻ.
 - Khóa/mã quản trị dùng cho nạp tiền (P6) được nạp lúc phát hành; phương án cụ thể nêu trong `docs/spec.md`.
-- Code hiện tại vẫn gửi PIN rõ qua APDU; P4c khắc phục bằng kênh mã hóa.
+- PIN không còn đi rõ qua APDU: đã có kênh mã hóa (P4c).
 
 ## 9. APDU dự kiến (CLA 0x80, chưa phải đặc tả cuối)
 | INS | Lệnh | Phase |
@@ -325,9 +332,10 @@ Lịch đề xuất, chưa có ngày dự phòng; thêm P4c nên P6a và P6b d�
 | 72 | SIGN_CHALLENGE | P3 |
 | 73 | OPEN_CHANNEL (P1 = 0/1: hai nửa gói RSA) | P4c |
 | 30 / 31 / 32 / 33 | TOPUP / PAY / GET_WALLET / GET_HISTORY | P6a |
-| 40–4F | Bài yêu thích (nếu làm) | P7b |
+| 34 | GET_RECEIPT (thẻ ký biên nhận) | P7b |
+| 40 / 41 | GET / SET_FAVORITES | P7b |
 
-Thêm ở P4c: `6987` chưa mở kênh, `6988` MAC của kênh sai. Thêm ở P6a: `6A91` MAC nạp tiền sai, `6A84` vượt giới hạn tiền, `6A90` không đủ số dư (tự định nghĩa).
+Thêm ở P4c: `6987` chưa mở kênh, `6988` MAC của kênh sai. Thêm ở P6a: `6A91` MAC nạp tiền sai, `6A84` vượt giới hạn tiền, `6A90` không đủ số dư, `6A92` sai số thứ tự (tự định nghĩa).
 
 Status word: `9000`, `63Cx`, `6700`, `6982`, `6983`, `6985`, `6A80`, `6A82`, `6A84`, `6A86`, `6B00`, `6D00`, `6E00`, `6F00`. Không đổi protocol giữa host và applet khi chưa cập nhật `docs/apdu-spec.md` và được người dùng duyệt.
 

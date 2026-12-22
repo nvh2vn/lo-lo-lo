@@ -292,7 +292,7 @@ final class Ui {
     /** Bảng dữ liệu chỉ đọc. Đổ dữ liệu bằng fill(). */
     static JTable table(String... columns) {
         JTable t = new JTable(new javax.swing.table.DefaultTableModel(columns, 0) { @Override public boolean isCellEditable(int r, int c) { return false; } });
-        t.setRowHeight(30); t.setFont(font(T_BODY, false)); t.setShowGrid(false); t.setShowHorizontalLines(true); t.setGridColor(BORDER);
+        t.setRowHeight(30); t.setIntercellSpacing(new Dimension(12, 1)); t.setFont(font(T_BODY, false)); t.setShowGrid(false); t.setShowHorizontalLines(true); t.setGridColor(BORDER);
         t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION); t.setSelectionBackground(SELECTED); t.setSelectionForeground(TEXT);
         t.getTableHeader().setFont(font(T_LABEL, true)); t.getTableHeader().setReorderingAllowed(false); t.setFillsViewportHeight(true);
         return t;
@@ -306,7 +306,7 @@ final class Ui {
             int w = 60;
             for (int i = -1; i < Math.min(t.getRowCount(), 50); i++) {
                 Object v = i < 0 ? t.getColumnName(c) : t.getValueAt(i, c);
-                w = Math.max(w, t.getFontMetrics(font(T_BODY, i < 0)).stringWidth(v == null ? "" : v.toString()) + 24);
+                w = Math.max(w, t.getFontMetrics(font(T_BODY, i < 0)).stringWidth(v == null ? "" : v.toString()) + 28);
             }
             t.getColumnModel().getColumn(c).setPreferredWidth(Math.min(w, 340));
         }

@@ -1,45 +1,80 @@
-# Đặc tả APDU (P1–P3)
+# Đặc tả APDU
 
-Applet AID: `12 34 56 78 90 00`. SELECT: `00 A4 04 00 06 <AID>`. CLA ứng dụng `0x80`, P1 = P2 = 0 (khác thì `6A86`), riêng GET_PUBLIC_KEY dùng P1 = 0/1. Giao thức T=0.
+Applet AID `12 34 56 78 90 00`; SELECT: `00 A4 04 00 06 <AID>`. Giao thức T=0. Số nhiều byte: big-endian.
+- **CLA 80:** lệnh thường, dữ liệu rõ, không có gì bí mật.
+- **CLA 84:** lệnh qua **kênh mã hóa**. Gửi lệnh nhóm này bằng CLA 80 thì thẻ trả `6987`.
 
+## Lệnh thường (CLA 80)
 | INS | Lệnh | Data vào | Data ra | Điều kiện |
 |---|---|---|---|---|
-| 10 | INIT_CARD | hồ sơ(77) + PUK(8 chữ số ASCII) = 85 byte | – | Thẻ BLANK; chạy được một lần. PIN do thẻ đặt sẵn = `123456` (PIN mặc định), cờ "phải đổi PIN" bật. Mã thẻ phải đúng quy tắc, SĐT đúng định dạng VN (xem dưới) |
-| 11 | GET_INFO | – | hồ sơ 77 byte | Thẻ ISSUED, đã VERIFY_PIN, và đã đổi PIN mặc định (nếu không: 6986) |
-| 12 | UPDATE_INFO | độ dài tên + tên(48) + độ dài SĐT + SĐT(15) = 65 byte | – | Như GET_INFO. SĐT phải đúng định dạng (xem dưới) |
-| 13 | GET_CARD_ID | – | mã thẻ 8 byte | Thẻ ISSUED |
-| 14 | GET_ENCRYPTED_DATA (chỉ bản demo, `DEBUG_BUILD`) | – | IV(16) + ciphertext(80) | Thẻ ISSUED |
-| 20 | VERIFY_PIN | PIN(6) | – | Thẻ ISSUED |
-| 21 | CHANGE_PIN | PIN cũ(6) + PIN mới(6) | – | Thẻ ISSUED; PIN cũ bị tính lần thử. PIN mới bị 6A80 nếu: = PIN mặc định, = PIN cũ, 6 số giống nhau, dãy liên tiếp tăng/giảm. Thành công thì tắt cờ "phải đổi PIN" |
-| 22 | GET_PIN_TRIES | – | [còn lại, tối đa, trạng thái 0=BLANK 1=ISSUED, 1 nếu phải đổi PIN] (4 byte) | Không |
-| 23 | UNBLOCK_PIN | PUK(8) | – | Thẻ ISSUED. Đúng PUK: PIN về mặc định, đủ 3 lần thử, bật cờ "phải đổi PIN". PUK có 5 lần thử, hết thì khóa vĩnh viễn |
-| 70 | GENERATE_RSA_KEY | – | – | ISSUED; một lần duy nhất; cùng phiên chọn applet với INIT_CARD |
-| 71 | GET_PUBLIC_KEY | P1=0 modulus, P1=1 exponent | 256 byte / 3 byte | Đã sinh khóa RSA |
-| 72 | SIGN_CHALLENGE | nonce 32 byte | chữ ký 256 byte | Đã sinh khóa RSA; không cần PIN |
+| 13 | GET_CARD_ID | – | mã thẻ 15 | Đã phát hành |
+| 14 | GET_ENCRYPTED_DATA (`DEBUG_BUILD`) | – | IV 16 + bản mã hồ sơ 80 | Đã phát hành |
+| 22 | GET_PIN_TRIES | – | [lượt còn, tối đa, 0 = trống / 1 = đã phát hành, 1 = phải đổi PIN] | – |
+| 70 | GENERATE_RSA_KEY | – | – | Thẻ trống, một lần duy nhất |
+| 71 | GET_PUBLIC_KEY | P1 = 0 modulus / 1 exponent | 256 / 3 | Đã sinh khóa |
+| 72 | SIGN_CHALLENGE | nonce 32 | chữ ký 256 | Đã sinh khóa; không cần PIN |
+| 73 | OPEN_CHANNEL | P1 = 0: 128 byte đầu; P1 = 1: 128 byte sau của gói RSA | P1 = 1: ngẫu nhiên 16 + xác nhận 16 | Đã sinh khóa |
 
-**Mã thẻ** (8 ký tự ASCII): `MB` + 5 chữ số thứ tự + 1 chữ số kiểm tra Luhn trên 6 chữ số (ví dụ `MB000018`). Host sinh theo số thứ tự kế tiếp; applet kiểm lại.
-**SĐT**: đúng 10 chữ số ASCII, bắt đầu `0`, chữ số thứ hai thuộc {3,5,7,8,9}. Host chuẩn hóa `+84 912 345 678` thành `0912345678` trước khi gửi; applet từ chối mọi dạng khác.
+## Lệnh qua kênh (CLA 84) – độ dài là dữ liệu rõ trước khi mã hóa
+| INS | Lệnh | Data vào | Data ra | Điều kiện |
+|---|---|---|---|---|
+| 10 | INIT_CARD | mã thẻ 15 + hồ sơ 69 + PUK 8 + khóa nạp tiền 16 = 108 | – | Thẻ trống, đã sinh khóa RSA |
+| 11 | GET_INFO | – | mã thẻ 15 + hồ sơ 69 | PIN |
+| 12 | UPDATE_INFO | tên + SĐT = 65 (đầu hồ sơ) | – | PIN |
+| 20 | VERIFY_PIN | PIN 6 | – | Đã phát hành |
+| 21 | CHANGE_PIN | PIN cũ 6 + PIN mới 6 | – | Sai PIN cũ cũng mất lượt |
+| 23 | UNBLOCK_PIN | PUK 8 | – | PIN về `123456`, bắt đổi lại |
+| 30 | TOPUP | loại 1 + số thứ tự 2 + số tiền 4 + thời gian 5 + điểm 2 + mã xác thực 16 = 30 | ví 8 | PIN + mã xác thực của quầy |
+| 31 | PAY | số thứ tự 2 + số tiền 4 + thời gian 5 = 11 | ví 8 | PIN |
+| 32 | GET_WALLET | – | số dư 4 + số thứ tự 2 + điểm 2 | PIN |
+| 33 | GET_HISTORY | – | tối đa 10 × 16, mới nhất trước (chưa có thì 1 byte 00) | PIN |
+| 34 | GET_RECEIPT | – | chữ ký 256 (trả rõ) trên giao dịch gần nhất | PIN |
+| 40 / 41 | GET / SET_FAVORITES | – / số bài 1 + mã bài 2 × n (tối đa 5) | như SET / – | PIN |
 
-Chữ ký = RSA-2048 PKCS#1 v1.5 trên SHA-256(`"MBOXAUTH"` || nonce); host kiểm bằng `SHA256withRSA`.
+"PIN" nghĩa là đã VERIFY_PIN trong lần cắm này **và** đã đổi PIN mặc định.
 
-INS `0x14` thay cho `0x60` dự kiến ở PLAN: trên T=0 các INS `6x`/`9x` bị cấm (simulator trả `6F00`).
+**Hồ sơ (69 byte):** độ dài tên 1, tên UTF-8 48, độ dài SĐT 1, SĐT 15, ngày đăng ký 4 (năm 2, tháng, ngày).
+**Bản ghi giao dịch (16 byte):** số thứ tự 2, loại 1 (1 nạp, 2 trả, 3 chuyển từ thẻ mất), số tiền 4, số dư sau 4, thời gian 5 (YY MM DD hh mm).
+**Mã thẻ (15 ký tự):** đơn vị cấp 4 (`HN01`) + ngày cấp YYMMDD + thứ tự trong ngày 4 + số kiểm tra Luhn trên 11 chữ số. Ví dụ `HN0126122200012`.
+**SĐT:** 10 chữ số, đầu 03/05/07/08/09.
+**PIN mới bị từ chối (6A80)** nếu trùng PIN mặc định hoặc PIN cũ, 6 số giống nhau, dãy liên tiếp.
 
-Ví dụ VERIFY_PIN với PIN 123456: `80 20 00 00 06 31 32 33 34 35 36` → `90 00`.
+## Kênh mã hóa
+1. Máy sinh bí mật 32 byte, mã hóa bằng khóa công khai **đã đăng ký** của thẻ (RSA-2048, PKCS#1 v1.5), gửi OPEN_CHANNEL hai lần.
+2. Thẻ mở bằng khóa riêng, góp 16 byte ngẫu nhiên `rnd`:
+   `K_enc = SHA-256("MBOXSENC" | bí mật | rnd)[0..16)`, `K_mac = SHA-256("MBOXSMAC" | bí mật | rnd)`.
+   Trả `rnd | HMAC(K_mac, rnd)[0..16)`; máy kiểm để biết thẻ thật có khóa riêng.
+3. Mỗi lệnh: data = `AES-128-CBC(K_enc, dữ liệu đệm 80 00…) | MAC`, trong đó
+   `MAC = HMAC-SHA256(K_mac, 'C' | số đếm 2 | CLA INS P1 P2 | bản mã)[0..16)`, `IV = AES(K_enc, 'C' | số đếm | 00…)`.
+   Phản hồi có dữ liệu làm tương tự với nhãn `'R'`. Phản hồi chỉ có status word thì không có MAC.
+4. Số đếm tăng sau mỗi lệnh nên gửi lại hoặc đổi thứ tự đều sai MAC: thẻ trả `6988`, đóng kênh, quên PIN đã nhập.
+
+Gói RSA sai phần đệm: thẻ **không báo lỗi** mà dùng bí mật ngẫu nhiên, nên máy chỉ thấy xác nhận không khớp. Làm vậy để không ai dò được bản rõ qua thông báo lỗi (Bleichenbacher).
+
+## Chữ ký và mã xác thực
+- SIGN_CHALLENGE: RSA PKCS#1 v1.5 trên `SHA-256("MBOXAUTH" | nonce)`.
+- GET_RECEIPT: RSA trên `SHA-256("MBOXRCPT" | mã thẻ | bản ghi 16)`.
+- TOPUP: `HMAC-SHA256(K_topup, "MBOXTOPU" | mã thẻ | 14 byte đầu)[0..16)`, `K_topup = HMAC-SHA256(K_master, mã thẻ)[0..16)`.
 
 ## Status word
 | SW | Ý nghĩa |
 |---|---|
 | 9000 | Thành công |
-| 63Cx | PIN sai, còn x lần |
-| 6983 | PIN đã khóa |
-| 6982 | Chưa xác thực PIN |
-| 6986 | PIN vẫn là PIN mặc định: phải CHANGE_PIN trước khi đọc/sửa hồ sơ |
-| 63Dx | PUK sai, còn x lần (UNBLOCK_PIN) |
-| 6984 | PUK đã bị khóa: thẻ không mở khóa được nữa |
-| 6985 | Điều kiện chưa thỏa (thẻ BLANK cho lệnh cần ISSUED; hoặc INIT_CARD khi đã ISSUED) |
-| 6700 | Sai độ dài Lc |
-| 6A80 | Dữ liệu sai (PIN/PUK không phải số, mã thẻ sai quy tắc, SĐT sai định dạng, PIN mới quá yếu, ngày không hợp lệ) |
+| 63Cx / 63Dx | PIN / PUK sai, còn x lần |
+| 6982 | Chưa nhập PIN |
+| 6983 / 6984 | PIN / PUK đã khóa |
+| 6985 | Sai trạng thái thẻ (chưa hoặc đã phát hành) |
+| 6986 | Phải đổi PIN mặc định trước |
+| 6987 | Chưa mở kênh mã hóa |
+| 6988 | MAC của kênh sai; thẻ đã đóng kênh |
+| 6700 | Sai độ dài |
+| 6A80 | Dữ liệu sai quy tắc |
+| 6A83 | Chưa có giao dịch nào |
+| 6A84 | Ngoài giới hạn tiền: 1.000–5.000.000đ mỗi lần, số dư tối đa 10.000.000đ |
 | 6A86 | P1/P2 sai |
+| 6A90 | Không đủ số dư |
+| 6A91 | Mã xác thực nạp tiền sai |
+| 6A92 | Sai số thứ tự giao dịch (lệnh cũ gửi lại) |
 | 6D00 / 6E00 | INS / CLA không hỗ trợ |
 
-Không đổi protocol này khi chưa cập nhật tài liệu và được duyệt.
+Mã INS không dùng `6x`/`9x`: trên T=0 đó là byte thủ tục (simulator trả `6F00`).

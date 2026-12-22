@@ -116,7 +116,7 @@ final class RoomPage implements MainWindow.Page {
 
     private static String text(ShopStore.SingSession s, Fee f, Tier t) {
         return s.room + "  (" + Wallet.vnd(s.rate) + "/giờ)\nThẻ:       " + s.cardId + "\nVào:       " + s.start.format(FMT) + "\nRa:        " + s.end.format(FMT)
-                + "\nTính tiền: " + f.minutes + " phút\nTiền giờ:  " + Wallet.vnd(f.gross) + "\nƯu đãi:    -" + Wallet.vnd(f.discount) + " (" + t.label + ", " + t.discountPercent + "%)\nPHẢI TRẢ:  " + Wallet.vnd(f.total);
+                + "\nTính tiền: " + f.minutes + " phút\nTiền giờ:  " + Wallet.vnd(f.gross) + "\nƯu đãi:    " + (f.discount > 0 ? "-" : "") + Wallet.vnd(f.discount) + " (" + t.label + ", " + t.discountPercent + "%)\nPHẢI TRẢ:  " + Wallet.vnd(f.total);
     }
 
     private void pay() throws Exception {

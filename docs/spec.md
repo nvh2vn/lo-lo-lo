@@ -1,92 +1,102 @@
-# Đặc tả hệ thống thẻ thông minh Music Box
+# Đặc tả hệ thống thẻ Music Box
 
-## 1. Ý tưởng chung
-Music Box (karaoke mini) phát cho mỗi khách một **thẻ thành viên Java Card**. Thẻ là "ví + chứng minh thư" của khách:
-- Giữ hồ sơ (mã thẻ, họ tên, SĐT, hạng) và số dư trả trước **ngay trên thẻ**, được bảo vệ bằng PIN.
-- Mỗi lần dùng phòng, quầy kiểm tra thẻ là thật (RSA), khách nhập PIN, hệ thống ghi giờ vào/ra, tính tiền và trừ vào thẻ.
-- Phần mềm quản lý trên máy tính của quầy lưu CSDL khách, phòng, giao dịch và xuất báo cáo doanh thu.
+## 1. Ý tưởng
+Music Box (karaoke mini) phát cho mỗi khách một **thẻ Java Card**, vừa là ví trả trước vừa là thẻ thành viên. Quầy kiểm thẻ thật bằng RSA, khách nhập PIN, hệ thống ghi giờ vào/ra, tính tiền và trừ trên thẻ.
 
-Hai nửa của hệ thống:
-| Nửa | Công nghệ | Làm gì |
+| Nửa | Công nghệ | Việc làm |
 |---|---|---|
-| Thẻ (applet) | Java Card 2.2.2, chạy trên simulator JCIDE | PIN, hồ sơ, (sau này) mã hóa AES, ký RSA, số dư, lịch sử |
-| Phần mềm quản lý | Java 17 Swing + PC/SC (`javax.smartcardio`) | Giao diện nhân viên, gửi APDU, CSDL, báo cáo |
+| Thẻ (applet) | Java Card 2.2.2 trên simulator của JCIDE | PIN, khóa, mã hóa, số dư, điểm, nhật ký; tự quyết định cho hay không cho |
+| Phần mềm quầy | Java 17 Swing, MySQL 8.4 | Giao diện, phân quyền, phòng hát, tính giờ, báo cáo |
 
-Kiến trúc: `UI (Swing) -> CardService (nghiệp vụ) -> CardTransport (PC/SC) -> APDU -> applet`. Mọi APDU do `ApduCommands` tạo.
+Kiến trúc: `Giao diện → ShopService (nghiệp vụ) → CardService → SecureChannel → CardTransport → thẻ`. Mọi APDU do `ApduCommands` tạo.
+Hai đường tới thẻ: `SocketTransport` (thẻ giả lập, mỗi thẻ một cổng TCP) và `PcscTransport` (đầu đọc PC/SC, kể cả đầu đọc ảo của JCIDE).
 
-## 2. Chức năng đầy đủ (theo đề bài)
-| # | Chức năng | Nơi thực hiện | Giai đoạn |
+## 2. Chức năng
+| # | Chức năng | Ở đâu |
+|---|---|---|
+| 1 | PIN 6 số, sai 3 lần thì khóa, bắt đổi PIN mặc định | Thẻ |
+| 2 | Hồ sơ: mã thẻ, tên, SĐT, ngày đăng ký, ảnh | Thẻ (ảnh ở DB) |
+| 3 | Số dư, nạp tiền, thanh toán | Thẻ + DB |
+| 4 | Giờ vào/ra, tính tiền theo thời lượng | Phần mềm |
+| 5 | 10 giao dịch gần nhất trên thẻ, toàn bộ ở DB | Thẻ + DB |
+| 6 | Tích điểm, hạng, ưu đãi | Thẻ (điểm) + phần mềm |
+| 7 | Phòng VIP cho hạng Vàng trở lên | Phần mềm |
+| 8 | Báo mất, thu hồi, khôi phục, cấp lại thẻ | Phần mềm + thẻ |
+| 9 | Mã hóa AES dữ liệu trên thẻ, khóa AES bọc bằng PIN | Thẻ |
+| 10 | RSA: chống thẻ giả, trao khóa cho kênh mã hóa, ký biên nhận | Thẻ + phần mềm |
+| 11 | Quản lý phòng, khách, tài khoản, doanh thu, nhật ký thao tác | Phần mềm |
+| 12 | Danh mục bài hát, 5 bài yêu thích trên thẻ | DB + thẻ |
+| 13 | Nhiều thẻ cắm cùng lúc | Phần mềm |
+
+## 3. Ba loại khóa
+| # | Khóa | Dùng để | Nằm ở đâu |
 |---|---|---|---|
-| 1 | Xác thực khách bằng PIN 6 số, sai quá 3 lần thì khóa | Thẻ | **P1** |
-| 2 | Lưu mã thẻ, họ tên, SĐT, ngày đăng ký, hạng | Thẻ (P1: chưa có hạng) | **P1**, hạng ở P7 |
-| 3 | Số dư: nạp tiền, thanh toán | Thẻ + CSDL | P6 |
-| 4 | Giờ vào/ra phòng, tính tiền theo thời lượng | Phần mềm + thẻ | P6 |
-| 5 | Lịch sử giao dịch gần nhất | Thẻ + CSDL | P6 |
-| 6 | Tích điểm, nâng hạng, ưu đãi | Thẻ + phần mềm | P7 (mở rộng) |
-| 7 | Quyền loại phòng (thường/VIP) theo hạng | Phần mềm | P7 |
-| 8 | Khóa/thu hồi thẻ mất hoặc vi phạm | Thẻ + CSDL | P7 |
-| 9 | AES bảo vệ dữ liệu trên thẻ | Thẻ | P2 |
-| 10 | RSA chống thẻ giả | Thẻ + phần mềm | P3 |
-| 11 | Quản lý phòng, khách, thanh toán, báo cáo doanh thu | Phần mềm | P5–P7 |
+| 1 | Cặp RSA-2048 sinh trên thẻ | Trao bí mật phiên để mã hóa dữ liệu thẻ ↔ máy; ký để chứng minh thẻ thật | Khóa riêng chỉ trên thẻ; khóa công khai ở DB |
+| 2 | Khóa dữ liệu DEK, AES-128 ngẫu nhiên sinh lúc tạo thẻ | Mã hóa hồ sơ, ví, nhật ký, bài yêu thích, khóa nạp tiền | EEPROM, **chỉ ở dạng đã bọc** |
+| 3 | Khóa bọc KEK = SHA-256 lặp 500 vòng (salt, PIN) | Mã hóa khóa DEK | Không lưu; tính lại mỗi lần nhập PIN |
 
-## 3. Phạm vi đã làm (P0–P3)
-Giao diện desktop, mô tả chức năng (tài liệu này), tạo/đổi/kiểm tra PIN có giới hạn nhập sai, lưu hồ sơ lên thẻ, mã hóa AES, xác thực thẻ RSA.
+DEK có hai bản bọc: một bằng PIN của khách, một bằng PUK quản trị. Nhờ vậy:
+- Đổi PIN chỉ bọc lại DEK, không mã hóa lại dữ liệu.
+- Quên PIN: quản trị mở bằng PUK, PIN về `123456` và khách phải đổi. **PIN cũ không khôi phục được**, vì thẻ không có lệnh đọc PIN.
 
 ## 4. Vòng đời thẻ
-`BLANK` --INIT_CARD (một lần)--> `ISSUED`. Thẻ mới có PIN mặc định `123456` và cờ "phải đổi PIN". Trong ISSUED, PIN có thể **khóa** (hết 3 lần thử); quản trị mở khóa bằng PUK (UNBLOCK_PIN) sau khi đối chiếu ảnh: PIN về mặc định, khách phải đổi lại.
+`Trống → sinh RSA → mở kênh → INIT_CARD → Đã phát hành (PIN mặc định) → đổi PIN → dùng bình thường`.
+Trạng thái quản lý ở DB: ACTIVE, LOST (báo mất), REVOKED (thu hồi). Thẻ không ACTIVE bị chặn mở phiên, nạp tiền, thanh toán dù PIN đúng.
 
-## 5. Dữ liệu hồ sơ trên thẻ (77 byte bản rõ; EEPROM chỉ lưu IV + ciphertext)
-| Offset | Dài | Nội dung |
-|---|---|---|
-| 0 | 8 | Mã thẻ, ASCII (ví dụ `MB000123`) |
-| 8 | 1 | Độ dài tên |
-| 9 | 48 | Họ tên UTF-8, đệm 00 |
-| 57 | 1 | Độ dài SĐT |
-| 58 | 15 | SĐT ASCII, đệm 00 |
-| 73 | 4 | Ngày đăng ký: năm (2 byte, big-endian), tháng, ngày |
+## 5. Quy tắc nghiệp vụ
+| Mục | Quy tắc |
+|---|---|
+| Mã thẻ | Đơn vị cấp (4) + ngày cấp YYMMDD (6) + thứ tự trong ngày (4) + số kiểm tra Luhn (1). Cơ sở khác chạy với `-Dmusicbox.unit=HN02` |
+| SĐT | 10 số, đầu 03/05/07/08/09; nhập +84 được tự đổi về 0 |
+| PIN / PUK | PIN 6 số, 3 lần thử. PUK 8 số ngẫu nhiên, 5 lần thử, lưu niêm phong trong DB |
+| Tiền | 1.000–5.000.000đ mỗi lần, số dư tối đa 10.000.000đ |
+| Giá phòng (mẫu) | Thường 60.000đ/giờ, VIP 120.000đ/giờ |
+| Tính tiền | Theo phút (lẻ giây tính tròn phút), tối thiểu 30 phút, giảm theo hạng rồi làm tròn lên 1.000đ |
+| Điểm | 10.000đ thanh toán = 1 điểm; nạp tiền không được điểm |
+| Hạng | Thành viên 0; Bạc 100 (giảm 5%); Vàng 500 (10%, VIP); Bạch kim 1.000 (15%, VIP). Hóa đơn dùng hạng trước khi trả |
+| Phiên hát | Một phòng một phiên, một thẻ một phiên; giữ đơn giá lúc mở |
+| Thẻ mất | Báo mất → phát hành thẻ mới → quản trị chuyển số dư, điểm và phiên đang mở; mỗi thẻ mất chỉ một lần |
 
-Số nguyên nhiều byte dùng big-endian. Tên tối đa 48 byte UTF-8 (khoảng 25 ký tự tiếng Việt có dấu).
-
-## 6. Quy tắc PIN và PUK
-- PIN: 6 ký tự '0'–'9'. Applet dùng `OwnerPIN`, 3 lần thử. Đúng thì bộ đếm về 3; sai thì giảm; về 0 thì khóa cho tới khi quản trị mở khóa.
-- **PIN mặc định** `123456` do thẻ đặt lúc phát hành. Chưa đổi PIN thì đọc/sửa hồ sơ bị chặn (6986). PIN mới không được yếu (giống nhau, dãy liên tiếp), không trùng PIN mặc định hoặc PIN cũ.
-- Đổi PIN cần PIN cũ (sai cũng bị tính lần thử). Sau khi đổi, phải nhập lại PIN.
-- **PUK quản trị** (8 số, 5 lần thử): sinh ngẫu nhiên lúc phát hành, ghi vào thẻ, và niêm phong bằng khóa công khai của két quản trị trước khi lưu DB. Nhân viên không đọc lại được; PUK sai 5 lần thì thẻ không mở khóa được nữa.
-
-## 6b. Dữ liệu hồ sơ
-- Mã thẻ `MB` + 5 số thứ tự + 1 số kiểm tra Luhn. SĐT VN 10 số (03/05/07/08/09), chấp nhận nhập +84 và chuẩn hóa về 0.
-
-## 6c. Phân quyền
+## 6. Phân quyền
 | Quyền | Quản trị | Nhân viên |
 |---|---|---|
-| Phát hành thẻ, kiểm thẻ thật (RSA), đọc/sửa hồ sơ (khách nhập PIN) | có | có |
-| Xem dữ liệu mã hóa trên thẻ | có | không |
-| Mở khóa thẻ | có | không |
-| Quản lý tài khoản | có | không |
-- Đăng nhập khi mở app (PBKDF2, khóa tạm 30 giây sau 5 lần sai). Lần chạy đầu tạo quản trị đầu tiên và két (RSA-2048; khóa riêng bọc bằng mật khẩu quản trị, AES-GCM).
-- Quyền được kiểm ở tầng nghiệp vụ, không chỉ ẩn nút. Mở khóa còn cần PUK, mà PUK chỉ mở được bằng khóa riêng của két trong phiên quản trị: nhân viên gọi thẳng APDU cũng không có PUK.
-- Mở khóa thẻ: quản trị đối chiếu ảnh thành viên (lưu ở DB, JPEG 240x320, bắt buộc lúc phát hành), tick xác nhận, nhập lại mật khẩu.
-- Trạng thái "đã nhập PIN" mất khi chọn lại applet / rút thẻ.
-- Đọc và sửa hồ sơ chỉ khi đã nhập PIN.
+| Phát hành, kiểm thẻ thật, hồ sơ, nạp tiền, thanh toán, mở/đóng phiên, báo mất | có | có |
+| Mở khóa thẻ, xem dữ liệu mã hóa, thu hồi/khôi phục, chuyển số dư | có | không |
+| Tài khoản, phòng và giá, chỉnh giờ ra, báo cáo, nhật ký thao tác | có | không |
 
-## 7. AES và RSA
-- **AES-128-CBC:** khóa ngẫu nhiên sinh trên thẻ lúc INIT_CARD, không có lệnh xuất. Hồ sơ 77 byte đệm 00 thành 80 byte, IV ngẫu nhiên mỗi lần ghi, IV và ciphertext ghi trong một giao dịch. Bản rõ chỉ ở mảng transient, xóa sau khi dùng. Quyền đọc do PIN kiểm soát (khóa không dẫn xuất từ PIN).
-- **Không có MAC:** AES-CBC chỉ giữ bí mật, không phát hiện được ciphertext bị sửa.
-- **RSA-2048:** cặp khóa sinh trên thẻ ngay trong phiên phát hành; khóa công khai được đăng ký vào `host-application/data/trusted-cards.properties`. Xác thực: host sinh nonce 32 byte, thẻ ký, host kiểm bằng khóa đã đăng ký.
+- Kiểm quyền ở tầng nghiệp vụ, không chỉ ẩn nút.
+- PUK và khóa nạp tiền gốc niêm phong bằng khóa công khai của **két quản trị**. Khóa riêng của két bọc bằng mật khẩu quản trị; nhân viên giữ bản khóa nạp tiền bọc bằng mật khẩu của mình, không có PUK.
+- Mở khóa thẻ: đối chiếu ảnh, tick xác nhận, nhập lại mật khẩu.
 
-## 7b. Mô hình đe dọa và giới hạn
-- Chặn: đọc/sửa hồ sơ khi không biết PIN; dò PIN; phát hành lại để xóa khóa; đọc EEPROM thấy bản rõ; thẻ giả không có khóa riêng; dùng lại chữ ký cũ.
-- **Không chặn:** nghe lén APDU (PIN và hồ sơ đi dạng rõ, không secure messaging); tấn công relay; sửa ciphertext (không MAC); ai cầm thẻ trống đều gọi được INIT_CARD; sửa file danh sách tin cậy trên máy quầy.
-- Phân quyền chỉ do phần mềm quầy áp dụng cho việc dùng app; applet không biết ai đang đăng nhập. Điều ngăn nhân viên mở khóa thẻ là PUK niêm phong (cần khóa riêng của két), không phải nút bị ẩn. Ai chiếm được CSDL và mật khẩu quản trị thì mở khóa được mọi thẻ.
-- Ảnh thành viên nằm ở CSDL, không gắn mật mã với thẻ: sửa CSDL là đổi được ảnh đối chiếu. Chưa có nhật ký kiểm toán, chưa có đổi mật khẩu tài khoản.
-- GET_CARD_ID và SIGN_CHALLENGE không cần PIN (để kiểm thẻ trước khi khách nhập PIN), nên mã thẻ đọc được tự do.
-- GET_ENCRYPTED_DATA chỉ để demo; đặt `DEBUG_BUILD = false` cho bản cuối.
+## 7. Mất kết nối giữa giao dịch
+Máy ghi giao dịch `PENDING` trước khi gửi lệnh, thẻ xác nhận xong mới thành `DONE`. Nếu đứt giữa chừng, **không gửi lại**: lần cắm và nhập PIN sau, máy đọc nhật ký trên thẻ. Có số thứ tự đó thì hoàn tất, không có thì hủy. Thẻ cũng tự từ chối số thứ tự cũ.
 
-## 8. Quyết định kỹ thuật đã chốt ở P0
-| Mục | Kết quả |
+## 8. Chặn được gì
+| Tình huống | Cách chặn |
 |---|---|
-| Kênh APDU | PC/SC tới "JAVACOS Virtual Contact Reader" khi bật *use port / PC/SC* trong JCIDE và khởi động lại simulator. Giao thức T=0. |
-| Java Card | 2.2.2 (2.2.1 không có AES; converter 2.2.1 không nhận class Java 1.5) |
-| Thuật toán (probe thật trên simulator, 9/9 đạt) | AES-128 CBC NOPAD + ECB NOPAD; RSA-2048 sinh khóa; SHA-256 (MessageDigest); SECURE_RANDOM. API 2.2.2 không có `Signature` SHA256withRSA: thẻ băm SHA-256 rồi ký bản băm (PKCS1) ở P3. Ký RSA-2048 (NOPAD, tự dựng khối PKCS#1) đã chạy thật ở P3. |
-| AES key (D2) | Khóa ngẫu nhiên sinh trên thẻ, chỉ dùng sau khi xác thực PIN |
-| JDK desktop | Temurin 17 (đã cài bằng winget); applet vẫn build bằng JDK 6 của JCIDE |
+| Nghe lén đường truyền | Kênh AES + MAC, khóa mới mỗi phiên |
+| Sửa hoặc gửi lại lệnh | MAC và số đếm: `6988` |
+| Đọc EEPROM thấy bản rõ hoặc khóa AES | Dữ liệu mã hóa; khóa AES cũng bị bọc |
+| Dò PIN trên thẻ | Khóa sau 3 lần |
+| Thẻ giả | Chữ ký RSA với khóa đã đăng ký |
+| Khách tự nạp tiền | Mã xác thực bằng khóa chỉ quầy có |
+| Nhân viên tự mở khóa thẻ | Không có PUK |
+
+## 9. Giới hạn (nói thẳng khi bảo vệ)
+- Chạy trên **simulator**, chưa thử thẻ vật lý.
+- Ai chép được toàn bộ EEPROM có thể dò PIN ngoại tuyến (1 triệu khả năng); KDF chỉ làm chậm. Thẻ chưa đổi PIN mặc định thì lớp bọc gần như vô dụng.
+- Dữ liệu trong EEPROM không có MAC: kẻ ghi được EEPROM có thể phá dữ liệu.
+- Phản hồi chỉ có status word không có MAC, kẻ đứng giữa có thể đổi mã báo lỗi (không lấy được dữ liệu).
+- Simulator không có RSA-OAEP nên dùng PKCS#1 v1.5, có che lỗi đệm. Một cặp RSA dùng cho cả ký và giải mã; thực tế nên tách.
+- Lúc phát hành, khóa công khai lấy từ thẻ trống nên phải làm ở quầy tin cậy. Thẻ không xác thực máy quầy khi mở kênh.
+- Không chống tấn công chuyển tiếp (relay). Thời gian giao dịch do máy gửi vì thẻ không có đồng hồ.
+- Người chiếm được cả DB lẫn mật khẩu quản trị thì có toàn quyền.
+- GET_ENCRYPTED_DATA chỉ để trình bày; bản thật đặt `DEBUG_BUILD = false`.
+
+## 10. Lựa chọn kỹ thuật
+| Mục | Kết quả thử thật trên simulator |
+|---|---|
+| Java Card 2.2.2 | 2.2.1 không có AES |
+| Có hỗ trợ | AES-128 CBC/ECB NOPAD, RSA-2048, SHA-256, SECURE_RANDOM, khóa AES transient |
+| Không hỗ trợ | RSA-OAEP (applet không cài được) → PKCS#1 v1.5; API 2.2.2 không có SHA256withRSA → tự dựng khối ký |
+| KDF 500 vòng | Cân bằng giữa làm chậm dò PIN và thời gian chờ khi nhập PIN |

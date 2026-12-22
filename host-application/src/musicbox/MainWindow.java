@@ -63,7 +63,7 @@ public final class MainWindow extends JFrame {
     private final JTextPane log = new JTextPane();
     private final JScrollPane logPane = new JScrollPane(log);
     private final JButton logToggle = new JButton();
-    private boolean logOpen = true;
+    private boolean logOpen = false;    // thu gọn sẵn để trang có đủ chỗ; bấm tiêu đề để mở
     // Phát hành
     private final JTextField issueId = Ui.field(new JTextField(), "Mã thẻ"), issueName = Ui.field(new JTextField(), "Nguyễn Văn A"),
             issuePhone = Ui.field(new JTextField(), "0912345678");
@@ -75,7 +75,7 @@ public final class MainWindow extends JFrame {
     // Mở khóa
     private final JLabel unlockPhotoView = new JLabel("Chưa đọc thẻ", SwingConstants.CENTER);
     private final JLabel unlockInfo = Ui.paragraph("Kết nối thẻ rồi bấm “Đọc thẻ cần mở khóa”.", 300);
-    private final JCheckBox unlockConfirm = new JCheckBox("Tôi đã đối chiếu ảnh với người đến mở khóa (kèm giấy tờ tùy thân)");
+    private final JCheckBox unlockConfirm = new JCheckBox("Tôi đã đối chiếu ảnh với người đến mở khóa");
     private final JPasswordField unlockPw = Ui.field(new JPasswordField(), "Mật khẩu của bạn để xác nhận");
     private String unlockCardId;
     // PIN
@@ -114,7 +114,7 @@ public final class MainWindow extends JFrame {
     private CardService service;        // của thẻ đang chọn (current), null nếu chưa cắm
     private boolean switching;
     private final JPanel cardTabs = new JPanel(new FlowLayout(FlowLayout.LEFT, Ui.S2, 0));
-    private final JTable cardTable = Ui.table("Đầu đọc", "Mã thẻ", "Trạng thái", "PIN", "Thẻ thật (RSA)");
+    private final JTable cardTable = Ui.table("Đầu đọc", "Mã thẻ", "PIN", "Thẻ thật");
     private final Map<String, Page> extraPages = new java.util.LinkedHashMap<>();
     private final ButtonGroup navGroup = new ButtonGroup();
     private final Map<String, JToggleButton> navButtons = new HashMap<>();
@@ -196,18 +196,18 @@ public final class MainWindow extends JFrame {
         }, BorderLayout.WEST);
         JPanel bt = Ui.column(); bt.add(Ui.label("Music Box", 16f, true, Ui.TEXT)); bt.add(Ui.label("Quản lý thẻ thông minh", Ui.T_CAPTION, false, Ui.MUTED_ON_SIDEBAR));
         brand.add(bt, BorderLayout.CENTER);
-        s.add(brand); s.add(Box.createVerticalStrut(Ui.S6));
+        s.add(brand); s.add(Box.createVerticalStrut(Ui.S4));
 
         JPanel nav = new PageHost(null); nav.setLayout(new BoxLayout(nav, BoxLayout.Y_AXIS));
         addNav(nav, "overview", Ui.Glyph.HOME);
         if (shop != null) {
-            nav.add(Box.createVerticalStrut(Ui.S3)); nav.add(groupLabel("Quầy"));
+            nav.add(Box.createVerticalStrut(Ui.S2)); nav.add(groupLabel("Quầy"));
             addNav(nav, "room", Ui.Glyph.ROOM); addNav(nav, "wallet", Ui.Glyph.WALLET); addNav(nav, "song", Ui.Glyph.NOTE); addNav(nav, "member", Ui.Glyph.USER);
         }
-        nav.add(Box.createVerticalStrut(Ui.S3)); nav.add(groupLabel("Thẻ"));
+        nav.add(Box.createVerticalStrut(Ui.S2)); nav.add(groupLabel("Thẻ"));
         addNav(nav, "issue", Ui.Glyph.CARD); addNav(nav, "pin", Ui.Glyph.KEY); addNav(nav, "profile", Ui.Glyph.USER); addNav(nav, "tech", Ui.Glyph.SHIELD);
         if (session.can(Session.Perm.MANAGE_USERS)) {
-            nav.add(Box.createVerticalStrut(Ui.S3)); nav.add(groupLabel("Quản trị"));
+            nav.add(Box.createVerticalStrut(Ui.S2)); nav.add(groupLabel("Quản trị"));
             addNav(nav, "unlock", Ui.Glyph.KEY); if (shop != null) addNav(nav, "report", Ui.Glyph.CHART); addNav(nav, "admin", Ui.Glyph.USER);
         }
         JScrollPane navScroll = new JScrollPane(nav, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -221,9 +221,9 @@ public final class MainWindow extends JFrame {
         JButton out = Ui.link("Đăng xuất");
         out.addActionListener(e -> { dispose(); closeAll(); onLogout.run(); });
         JButton pw = Ui.link("Đổi mật khẩu"); pw.addActionListener(e -> run(this::changePassword));
-        who.add(wl, BorderLayout.CENTER); who.add(out, BorderLayout.EAST);
-        who.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
-        s.add(who); s.add(Ui.buttonRow(pw)); s.add(Box.createVerticalStrut(Ui.S2));
+        who.add(wl, BorderLayout.CENTER);
+        who.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+        s.add(who); s.add(Ui.buttonRow(pw, out)); s.add(Box.createVerticalStrut(Ui.S1));
         JPanel conn = new JPanel(); conn.setLayout(new BoxLayout(conn, BoxLayout.Y_AXIS)); conn.setAlignmentX(0);
         conn.setBackground(Ui.SURFACE);
         conn.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Ui.BORDER, 1, true), BorderFactory.createEmptyBorder(Ui.S3, Ui.S3, Ui.S3, Ui.S3)));
@@ -239,11 +239,8 @@ public final class MainWindow extends JFrame {
         reload.addActionListener(e -> run(() -> { loadReaders(); say("Tìm thấy " + readerBox.getItemCount() + " đầu đọc.", readerBox.getItemCount() > 0); }));
         JPanel cr = new JPanel(new BorderLayout(Ui.S1, 0)); cr.setOpaque(false); cr.setAlignmentX(0); cr.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         cr.add(connectBtn, BorderLayout.CENTER); cr.add(reload, BorderLayout.EAST);
-        conn.add(cr); conn.add(Box.createVerticalStrut(Ui.S3));
-        JPanel st = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); st.setOpaque(false); st.setAlignmentX(0); st.add(connPill);
-        conn.add(st); conn.add(Box.createVerticalStrut(Ui.S2));
-        JLabel store = Ui.label(members != null ? "Lưu trữ: database" : "Lưu trữ: file cục bộ", Ui.T_CAPTION, false, Ui.MUTED);
-        store.setToolTipText(trust.where()); store.setAlignmentX(0); conn.add(store);
+        conn.add(cr);
+        rl.setToolTipText("Nơi lưu dữ liệu: " + trust.where());
         conn.setMaximumSize(new Dimension(Integer.MAX_VALUE, conn.getPreferredSize().height));
         s.add(conn);
         return s;
@@ -254,7 +251,7 @@ public final class MainWindow extends JFrame {
         for (String[] p : PAGES) if (p[0].equals(key)) title = p[1];
         JToggleButton b = new Ui.NavButton(title, glyph);
         b.setAlignmentX(0);
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
         b.addActionListener(e -> show(key));
         navGroup.add(b); navButtons.put(key, b); s.add(b); s.add(Box.createVerticalStrut(2));
     }
@@ -272,7 +269,7 @@ public final class MainWindow extends JFrame {
         JPanel titles = Ui.column(); pageTitle.setAlignmentX(0); pageSub.setAlignmentX(0);
         titles.add(pageTitle); titles.add(Box.createVerticalStrut(Ui.S1)); titles.add(pageSub);
         JPanel pills = new JPanel(new FlowLayout(FlowLayout.LEFT, Ui.S2, 0)); pills.setOpaque(false); pills.setAlignmentX(0);
-        pills.add(cardPill); pills.add(authPill); pills.add(realPill);
+        pills.add(connPill); pills.add(cardPill); pills.add(authPill); pills.add(realPill);
         titles.add(Box.createVerticalStrut(Ui.S3)); titles.add(pills);
         cardTabs.setOpaque(false); cardTabs.setAlignmentX(0); cardTabs.setBorder(BorderFactory.createEmptyBorder(Ui.S3, 0, 0, 0)); cardTabs.setVisible(false);
         titles.add(cardTabs);
@@ -354,6 +351,7 @@ public final class MainWindow extends JFrame {
 
     private void show(String key) {
         pageLayout.show(pageHost, key);
+        pageHost.scrollRectToVisible(new Rectangle(0, 0, 1, 1));   // trang mới luôn bắt đầu từ trên cùng
         JToggleButton nb = navButtons.get(key); if (nb != null) nb.setSelected(true);
         for (String[] p : PAGES) if (p[0].equals(key)) { pageTitle.setText(p[1]); pageSub.setText(p[2]); }
         Page p = extraPages.get(key);
@@ -387,7 +385,7 @@ public final class MainWindow extends JFrame {
 
         Ui.RoundPanel about = Ui.card(new BorderLayout());
         JPanel ac = cardColumn(about, "Các thẻ đang cắm", "Mỗi thẻ có kết nối, kênh mã hóa và trạng thái PIN riêng. Bấm một dòng để chọn thẻ.");
-        cardTable.getSelectionModel().addListSelectionListener(e -> { String rd = Ui.selected(cardTable, 0); if (!e.getValueIsAdjusting() && rd != null && !switching) select(rd); });
+        cardTable.getSelectionModel().addListSelectionListener(e -> { int i = cardTable.getSelectedRow(); if (!e.getValueIsAdjusting() && i >= 0 && !switching) select(new java.util.ArrayList<>(slots.keySet()).get(i)); });
         ac.add(Ui.scroll(cardTable, 190)); ac.add(Box.createVerticalStrut(Ui.S3));
         JButton all = Ui.primary("Kết nối tất cả thẻ giả lập"), check = Ui.secondary("Xác thực tất cả cùng lúc");
         all.addActionListener(e -> run(this::connectAll)); check.addActionListener(e -> run(this::checkAll));
@@ -456,7 +454,7 @@ public final class MainWindow extends JFrame {
             try { photos.save(id, issuePhotoBytes); photoNote = " Đã lưu ảnh."; }
             catch (IOException ex) { photoNote = " Cảnh báo: chưa lưu được ảnh (" + ex.getMessage() + ")."; }
             issuePhotoBytes = null; issuePhotoView.setIcon(null); issuePhotoView.setText("Chưa chọn ảnh");
-            issueId.setText(nextId());
+            issueId.setText(nextId()); issueName.setText(""); issuePhone.setText("");
             say("Đã phát hành thẻ " + id + ". Khóa AES và RSA do thẻ tự sinh. PIN mặc định là " + ApduCommands.DEFAULT_PIN + ": khách phải đổi ở trang “Mã PIN” trước khi dùng thẻ." + photoNote + saveMember(id, name, Profile.normalizePhone(phone), java.time.LocalDate.now()), true);
         }));
 
@@ -896,7 +894,7 @@ public final class MainWindow extends JFrame {
         boolean changed = next != current || next == null;
         current = next; service = next == null ? null : next.service;
         switching = true; if (reader != null) readerBox.setSelectedItem(reader); switching = false;
-        connectBtn.setText(next == null ? "Kết nối thẻ" : "Ngắt kết nối");
+        connectBtn.setText(next == null ? "Kết nối thẻ" : "Ngắt thẻ");
         if (changed) clearCardForms();
         if (next == null) {
             setConn("Chưa kết nối", Ui.MUTED); setCard("–", Ui.MUTED); setAuth("Chưa xác thực", Ui.MUTED); setReal("Chưa kiểm", Ui.MUTED);
@@ -935,9 +933,9 @@ public final class MainWindow extends JFrame {
         switching = true;
         List<Object[]> rows = new java.util.ArrayList<>(); cardTabs.removeAll();
         for (Slot x : slots.values()) {
-            rows.add(new Object[] {x.reader, x.cardId.isEmpty() ? "–" : x.cardId, x.state, x.service.pinVerified() ? "Đã nhập" : "Chưa nhập", x.real == null ? "Chưa kiểm" : x.real ? "Hợp lệ" : "KHÔNG hợp lệ"});
+            rows.add(new Object[] {shortName(x.reader), x.cardId.isEmpty() ? "–" : x.cardId, x.service.pinVerified() ? "Đã nhập" : "Chưa nhập", x.real == null ? "Chưa kiểm" : x.real ? "Hợp lệ" : "KHÔNG hợp lệ"});
             JButton b = x == current ? Ui.primary("") : Ui.secondary("");
-            b.setText(shortName(x.reader) + " · " + (x.cardId.isEmpty() ? "trống" : x.cardId.substring(10)) + (x.service.pinVerified() ? " ✓" : ""));
+            b.setText(shortName(x.reader) + " · " + (x.cardId.isEmpty() ? "trống" : x.cardId.substring(10))); if (x.service.pinVerified()) { b.setIcon(Ui.statusIcon(true, 14)); b.setIconTextGap(Ui.S2); }
             b.setToolTipText(x.cardId.isEmpty() ? "Thẻ trống" : x.cardId + " – " + x.state);
             b.addActionListener(e -> select(x.reader)); cardTabs.add(b);
         }

@@ -2,7 +2,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import musicbox.*;
 
-/** Quy tắc tính tiền, hạng, CSV và kênh mã hóa phía máy; không cần thẻ hay database. Chạy: scripts/test-rule.bat */
+/** Quy tắc tính tiền, hạng, CSV và kênh mã hóa phía máy; không cần thẻ hay database. Chạy: scripts/test.bat */
 public class RuleTest {
     static int n = 0;
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError("FAIL: " + what); n++; System.out.println("  ok  " + what); }
