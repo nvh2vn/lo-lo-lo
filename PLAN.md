@@ -22,6 +22,7 @@ Mốc cuối kỳ yêu cầu đủ chức năng đã mô tả trong bài toán, 
 |---|---|---|---|
 | Đã có code | Phát hành, PIN, PUK, hồ sơ AES, RSA, phân quyền, ảnh, DB thẻ + khóa công khai | Applet bản mới chưa có log test trên JCIDE | P1–P4 |
 | Bắt buộc | Khóa AES bọc bằng PIN, mã thẻ mới | Chưa làm | P4b |
+| Bắt buộc | Mã hóa dữ liệu trao đổi thẻ ↔ host bằng khóa phiên trao qua RSA | Chưa làm | P4c |
 | Bắt buộc | Số dư, nạp tiền, thanh toán, lịch sử | Chưa làm | P6a |
 | Bắt buộc | Phòng, phiên hát, tính tiền theo giờ | Chưa làm | P6b |
 | Bắt buộc theo spec | Khóa/thu hồi thẻ, báo cáo doanh thu, tích điểm + hạng, phòng VIP theo hạng | Chưa làm | P7a |
@@ -61,6 +62,14 @@ Nếu trễ lịch, cắt P7b trước, rồi tới phòng VIP, rồi tích đi�
 | D12 | Phòng VIP | Từ hạng Gold trở lên |
 | D13 | Ai được nạp tiền | Nhân viên và quản trị; khách nhập PIN và thẻ kiểm mã xác thực (MAC) của quầy |
 | D14 | Thẻ mất | Khóa mã thẻ trong DB, phát hành thẻ mới; quản trị chuyển số dư cuối cùng theo DB |
+| D15 | Mã hóa trao đổi thẻ ↔ host | Host mã hóa bí mật phiên bằng khóa công khai của thẻ; thẻ giải mã bằng khóa riêng; dữ liệu sau đó mã hóa AES + MAC. Đệm RSA ưu tiên OAEP, nếu simulator không hỗ trợ thì PKCS#1 v1.5 (ghi rõ hạn chế) |
+
+### Ba loại khóa theo yêu cầu (22/12/2026)
+| # | Yêu cầu | Cách làm | Nơi lưu | Phase |
+|---|---|---|---|---|
+| 1 | Khóa riêng RSA để mã hóa trao đổi dữ liệu với host | Mở bí mật phiên do host gửi; đồng thời ký thử thách để chứng minh thẻ thật | Khóa riêng: chỉ trên thẻ. Khóa công khai: DB | P3 (ký, đã có), P4c (trao đổi) |
+| 2 | Khóa AES để mã hóa thông tin | DEK ngẫu nhiên, mã hóa hồ sơ, ví, lịch sử | Trên thẻ, chỉ ở dạng đã bọc | P4b |
+| 3 | Khóa sinh từ PIN để mã hóa khóa AES | KEK = hàm dẫn xuất(PIN, salt), bọc DEK | Không lưu, tính lại mỗi lần nhập PIN | P4b |
 
 ## 4. Quy tắc xử lý khi JCIDE không nối được desktop
 1. P0 có một spike giới hạn thời gian (đề xuất tối đa 2–3 ngày) để tìm kênh APDU thật tới simulator JCIDE.
@@ -143,7 +152,7 @@ Phase chỉ được coi là xong khi người dùng đã đọc `Px.md` và là
 ### P3 — RSA xác thực thẻ
 - Sinh key pair trên thẻ một lần trong lúc phát hành; private key không xuất; không cho sinh lại. Đăng ký public key vào file tin cậy trên host trong **phiên phát hành** (mục 8).
 - Xác thực: host sinh nonce 32 byte bằng `SecureRandom`; thẻ ký (domain tag + nonce); host kiểm tra bằng public key đã đăng ký, không nhận khóa mới lúc xác thực.
-- Nghiệm thu: chữ ký đúng pass; nonce khác, chữ ký bị sửa, khóa sai, thẻ chưa đăng ký, chữ ký cũ với nonce mới đều fail. Không tuyên bố RSA bảo mật kênh APDU hay chống relay.
+- Nghiệm thu: chữ ký đúng pass; nonce khác, chữ ký bị sửa, khóa sai, thẻ chưa đăng ký, chữ ký cũ với nonce mới đều fail. Chữ ký ở phase này chỉ chứng minh thẻ thật, không bảo mật kênh APDU (kênh làm ở P4c) và không chống relay.
 
 ### P4 — Hợp nhất và nghiệm thu M2
 - Ghép PIN + AES + RSA trong UI, thông báo lỗi rõ ràng, màn hình kỹ thuật (ciphertext, IV, challenge, chữ ký, kết quả verify; che PIN/khóa).
@@ -188,6 +197,30 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 
 **Giới hạn ghi vào báo cáo:** ai chép được toàn bộ EEPROM có thể dò PIN ngoại tuyến; thẻ chưa đổi PIN mặc định thì lớp bọc gần như không có tác dụng.
 
+### P4c — Mã hóa dữ liệu trao đổi bằng khóa phiên RSA (sau P4b, trước P6; chưa code)
+RSA-2048 chậm và chỉ mã hóa được gói nhỏ, nên chỉ dùng để trao bí mật phiên; dữ liệu từng lệnh mã hóa bằng AES.
+
+**Mở kênh**
+1. Host đọc mã thẻ, lấy khóa công khai đã đăng ký trong DB (không lấy từ thẻ), xác thực thẻ bằng chữ ký như P3.
+2. Host sinh bí mật ngẫu nhiên 32 byte, mã hóa bằng khóa công khai của thẻ, gửi OPEN_CHANNEL. Gói 256 byte vượt Lc tối đa 255 nên chia hai lệnh 128 byte.
+3. Thẻ giải mã bằng khóa riêng, sinh 16 byte ngẫu nhiên, trả về kèm MAC xác nhận.
+4. Hai bên tính `K_enc`, `K_mac` bằng SHA-256(nhãn, bí mật, số ngẫu nhiên của thẻ). Phiên nào cũng có khóa mới, ghi lại phiên cũ để phát lại sẽ không khớp.
+
+**Lệnh trong kênh**
+- Data = AES-128-CBC(`K_enc`) + 16 byte MAC (HMAC-SHA256 cắt ngắn) trên tiêu đề lệnh, số đếm và bản mã. Phản hồi có dữ liệu cũng làm như vậy.
+- Số đếm tăng sau mỗi lệnh, dùng để tạo IV và chống gửi lại. MAC sai thì trả `6988` và đóng kênh.
+- Khóa phiên chỉ ở RAM transient, mất khi rút thẻ hoặc chọn lại applet.
+- Bắt buộc qua kênh: INIT_CARD, GET_INFO, UPDATE_INFO, VERIFY_PIN, CHANGE_PIN, UNBLOCK_PIN và các lệnh ví ở P6a. Chưa mở kênh thì trả `6987`.
+- Không cần kênh: SELECT, GET_CARD_ID, GET_PIN_TRIES, GENERATE_RSA_KEY, GET_PUBLIC_KEY, SIGN_CHALLENGE, OPEN_CHANNEL, GET_ENCRYPTED_DATA.
+
+**Đổi thứ tự phát hành:** GENERATE_RSA_KEY (khi thẻ còn trống) -> GET_PUBLIC_KEY -> mở kênh -> INIT_CARD, để hồ sơ và PUK không đi dạng rõ. Lần này khóa công khai lấy trực tiếp từ thẻ trống, nên phải phát hành ở quầy tin cậy.
+
+**Giao diện:** nhật ký APDU hiện bản mã thật; trang Bảo mật có mục so sánh trước/sau mã hóa bằng dữ liệu mẫu, không hiện PIN hay khóa phiên.
+
+**Nghiệm thu:** PIN và hồ sơ không xuất hiện dạng rõ trong log APDU; sửa một bit bản mã hoặc MAC bị từ chối; gửi lại lệnh cũ bị từ chối; mở kênh với khóa của thẻ khác thất bại; chưa mở kênh thì các lệnh bắt buộc bị từ chối; hai phiên cùng dữ liệu cho bản mã khác nhau.
+
+**Giới hạn ghi vào báo cáo:** một cặp RSA dùng cho cả ký và giải mã (thực tế nên tách hai cặp); thẻ không xác thực máy quầy khi mở kênh, nên nạp tiền vẫn cần `K_topup`; không chống tấn công chuyển tiếp (relay).
+
 ### P5 — Database và thành viên (MVP)
 - Ưu tiên (22/12/2026): giảng viên quan tâm DB lưu mã thẻ và khóa công khai (đã có ở bảng `cards`), không quan tâm thông tin người dùng. Trang danh sách/tìm kiếm thành viên làm sau P6.
 - Đã có (MySQL): `cards`, `members`, `users`, `app_settings`, `card_puk`, `member_photos`. Bảng phòng, phiên, giao dịch thêm ở P6–P7.
@@ -203,7 +236,7 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 **Lệnh**
 | Lệnh | Điều kiện | Xử lý trên thẻ |
 |---|---|---|
-| TOPUP | PIN + MAC đúng | Kiểm counter, MAC, giới hạn tiền; cộng số dư |
+| TOPUP | PIN + MAC nạp tiền đúng | Kiểm counter, MAC nạp tiền, giới hạn tiền; cộng số dư |
 | PAY | PIN | Kiểm counter, số tiền, đủ số dư; trừ tiền, cộng điểm |
 | GET_WALLET | PIN | Trả số dư, điểm, counter |
 | GET_HISTORY | PIN | Trả tối đa 10 giao dịch gần nhất |
@@ -213,7 +246,7 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 
 **Chống tự nạp tiền**
 - Mỗi thẻ có khóa nạp riêng `K_topup = HMAC(K_master, mã thẻ)`, ghi xuống thẻ lúc phát hành.
-- MAC = HMAC-SHA256 trên (nhãn lệnh, mã thẻ, counter kế tiếp, số tiền, thời gian). Gửi lại lệnh cũ sẽ sai counter.
+- MAC nạp tiền (khác MAC của kênh P4c) = HMAC-SHA256 trên (nhãn lệnh, mã thẻ, counter kế tiếp, số tiền, thời gian). Gửi lại lệnh cũ sẽ sai counter.
 - `K_master` chỉ lưu dạng đã bọc bằng mật khẩu từng tài khoản, theo cách `Vault` đang làm. Tài khoản cũ phải tạo lại hoặc bọc bổ sung.
 
 **DB và mất kết nối**
@@ -246,7 +279,7 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 
 ### P8 — Kiểm thử, báo cáo và tập bảo vệ
 - **Word:** đặt vấn đề, mô tả bài toán, use case, kiến trúc, thiết kế thẻ và APDU, AES/RSA/bọc khóa, CSDL, giao diện, kết quả test, giới hạn, hướng phát triển.
-- **PowerPoint:** khoảng 12–15 slide, có sơ đồ PIN -> khóa bọc -> khóa dữ liệu -> hồ sơ và luồng xác thực RSA.
+- **PowerPoint:** khoảng 12–15 slide, có sơ đồ PIN -> khóa bọc -> khóa dữ liệu -> hồ sơ, luồng xác thực RSA và luồng mở kênh mã hóa.
 - Bản nộp: chốt với giảng viên việc giữ hay tắt lệnh xem dữ liệu mã hóa (`DEBUG_BUILD`).
 - Hồi quy, lỗi APDU, bảo mật, reset simulator, luồng nghiệp vụ, thử trên máy sạch nếu có thể.
 - README, UML, apdu-spec, báo cáo Word, slide PowerPoint, danh sách giới hạn hệ thống.
@@ -261,20 +294,20 @@ Lý do: yêu cầu nhóm nhận được ngày 22/12/2026. Làm trước ví ti�
 | P0 | … |
 | P1 (M1) | 30/11/2026 |
 | P2–P4 (M2) | 14/12/2026 |
-| P4b | 22–23/12/2026 |
-| P6a | 24/12/2026 |
-| P6b | 25/12/2026 |
+| P4b + P4c | 22–24/12/2026 |
+| P6a + P6b | 25/12/2026 |
 | P7a | 26/12/2026 |
 | P8 (Word, PowerPoint, demo) | 27/12/2026, xong trước buổi 28/12 |
 | P7b | Chỉ làm nếu các phase trên xong sớm |
 
-Lịch đề xuất, chưa có ngày dự phòng. Mỗi phase applet cần người dùng build và chạy trên JCIDE. Làm Word/PowerPoint song song từ P6a nếu nhóm chia được người.
+Lịch đề xuất, chưa có ngày dự phòng; thêm P4c nên P6a và P6b dồn vào một ngày. Mỗi phase applet cần người dùng build và chạy trên JCIDE. Làm Word/PowerPoint song song từ P6a nếu nhóm chia được người.
 
 ## 8. Khâu phát hành thẻ (cần chốt ở P0)
 - Chỉ một chương trình phát hành (issuer tool) làm INIT_CARD và GENERATE_RSA_KEY; hai lệnh này chỉ chạy được khi thẻ ở trạng thái blank và chỉ một lần.
+- Từ P4c: sinh khóa RSA và mở kênh mã hóa trước, rồi mới INIT_CARD.
 - Public key được lấy và đăng ký vào host **trong cùng phiên phát hành**, trước khi thẻ chuyển sang trạng thái issued. Sau đó host không chấp nhận public key mới cho cùng mã thẻ.
 - Khóa/mã quản trị dùng cho nạp tiền (P6) được nạp lúc phát hành; phương án cụ thể nêu trong `docs/spec.md`.
-- Giới hạn đã biết: PIN gửi rõ qua APDU (không secure messaging) — chấp nhận trong phạm vi môn học và ghi vào báo cáo.
+- Code hiện tại vẫn gửi PIN rõ qua APDU; P4c khắc phục bằng kênh mã hóa.
 
 ## 9. APDU dự kiến (CLA 0x80, chưa phải đặc tả cuối)
 | INS | Lệnh | Phase |
@@ -290,10 +323,11 @@ Lịch đề xuất, chưa có ngày dự phòng. Mỗi phase applet cần ngư�
 | 70 | GENERATE_RSA_KEY (issuance) | P3 |
 | 71 | GET_PUBLIC_KEY | P3 |
 | 72 | SIGN_CHALLENGE | P3 |
+| 73 | OPEN_CHANNEL (P1 = 0/1: hai nửa gói RSA) | P4c |
 | 30 / 31 / 32 / 33 | TOPUP / PAY / GET_WALLET / GET_HISTORY | P6a |
 | 40–4F | Bài yêu thích (nếu làm) | P7b |
 
-Thêm ở P6a: `6988` MAC sai, `6A84` vượt giới hạn tiền, `6A90` không đủ số dư (tự định nghĩa).
+Thêm ở P4c: `6987` chưa mở kênh, `6988` MAC của kênh sai. Thêm ở P6a: `6A91` MAC nạp tiền sai, `6A84` vượt giới hạn tiền, `6A90` không đủ số dư (tự định nghĩa).
 
 Status word: `9000`, `63Cx`, `6700`, `6982`, `6983`, `6985`, `6A80`, `6A82`, `6A84`, `6A86`, `6B00`, `6D00`, `6E00`, `6F00`. Không đổi protocol giữa host và applet khi chưa cập nhật `docs/apdu-spec.md` và được người dùng duyệt.
 
@@ -308,7 +342,7 @@ Cập nhật dần theo phase; mỗi dòng trỏ tới file:dòng cụ thể.
 |---|---|
 | Bài 1 — Cấu trúc APDU lệnh/phản hồi (CLA INS P1 P2 Lc Data Le / Data SW1 SW2) | Bảng lệnh mục 9, lớp `ApduCommands`, bảng log APDU trên UI |
 | Bài 1 — EEPROM giữ dữ liệu, ghi chậm; RAM tạm thời | Hồ sơ, ciphertext, số dư ở EEPROM; plaintext, nonce ở mảng transient |
-| Bài 1 — Thẻ vi xử lý kiểm soát truy cập bằng mật khẩu, mã hóa | PIN chặn đọc/ghi; AES mã hóa hồ sơ; RSA chứng minh thẻ thật |
+| Bài 1 — Thẻ vi xử lý kiểm soát truy cập bằng mật khẩu, mã hóa | PIN chặn đọc/ghi; AES mã hóa hồ sơ; RSA chứng minh thẻ thật và trao khóa phiên |
 | Bài 1 — Chuẩn PC/SC, ISO 7816 | Kênh desktop ↔ thẻ (theo kết quả P0), SELECT theo ISO 7816-4, status word `ISO7816.SW_*` |
 | Bài 2 — Vòng đời applet, JCRE, `install/select/process/deselect` | Cấu trúc lớp applet; reset xác thực PIN khi deselect |
 | Bài 2 — Đối tượng persistent / transient, giao dịch nguyên tử | `JCSystem.makeTransientByteArray`; `beginTransaction/commitTransaction` khi trừ tiền |
@@ -328,11 +362,12 @@ Cập nhật dần theo phase; mỗi dòng trỏ tới file:dòng cụ thể.
 Gom từ các `Px.md`, nhóm theo chủ đề; mỗi câu trả lời 2–4 câu. Tối thiểu có:
 - Vì sao dùng `OwnerPIN` mà không tự so sánh mảng? Điều gì xảy ra khi rút thẻ giữa chừng lúc đang nhập PIN?
 - Khóa AES nằm ở đâu, ai sinh, có ra khỏi thẻ không? Vì sao ghi cùng dữ liệu hai lần lại ra ciphertext khác nhau?
-- RSA ở đây dùng để làm gì (xác thực thẻ) và **không** làm gì (không mã hóa kênh)? Vì sao phải có nonce?
+- RSA ở đây dùng để làm gì (ký xác thực thẻ, trao khóa phiên)? Vì sao không mã hóa mọi lệnh trực tiếp bằng RSA? Vì sao phải có nonce?
+- Ba loại khóa (RSA, AES dữ liệu, khóa từ PIN) khác nhau thế nào, mỗi khóa nằm ở đâu?
 - Vì sao số dư lưu trên thẻ mà vẫn cần DB? Nếu mất kết nối ngay sau khi trừ tiền thì xử lý thế nào?
 - Vì sao không dùng `int`? Số dư lớn nhất bao nhiêu?
 - Dữ liệu nào ở EEPROM, dữ liệu nào ở RAM, vì sao?
-- Giới hạn của hệ thống (PIN gửi rõ qua APDU, simulator thay thẻ thật…) và hướng phát triển.
+- Giới hạn của hệ thống (không chống relay, dò PIN ngoại tuyến nếu chép được EEPROM, simulator thay thẻ thật…) và hướng phát triển.
 
 ### 11.4 Nguyên tắc trung thực khi bảo vệ
 - Báo cáo ghi rõ có dùng Claude Code hỗ trợ viết code (nếu giảng viên yêu cầu khai báo); người dùng phải hiểu và giải thích được mọi phần được demo.
